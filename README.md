@@ -11,7 +11,7 @@
 
 ## ⚡ Key Highlights
 
-- **Single Binary (< 15 MB Docker Image):** Zero external runtime dependencies. Modern, responsive dark-mode web interface (HTML5, Tailwind-style CSS, vanilla JavaScript) embedded directly inside the Rust executable via `rust-embed`.
+- **Single Binary (< 20 MB Docker Image):** Zero external runtime dependencies. Modern React 18 + TypeScript + Tailwind CSS web interface embedded directly inside the Rust executable via `rust-embed`.
 - **Ultra-Low Resource Footprint:** Idles at **< 10 MB RAM**. Compiled with aggressive optimizations (`opt-level = "z"`, `lto = true`, `panic = "abort"`, and symbol stripping).
 - **Multi-Architecture Support:** Ready-to-use Docker images published for both `linux/amd64` and `linux/arm64` (Raspberry Pi, Apple Silicon, AWS Graviton).
 - **Direct Stream Uploads:** Zero RAM buffering. HTTP multipart uploads stream directly to disk chunk-by-chunk, seamlessly supporting multi-gigabyte files without memory pressure.
@@ -110,7 +110,7 @@ Setting up ArkFS with Authentik takes under 2 minutes:
 
 4. **Deploy & Sign In:**
    - Restart the container (`docker compose up -d`).
-   - ArkFS will discover the endpoints from `/.well-known/openid-configuration` and present a **"Sign in with SSO"** button.
+   - ArkFS will discover the endpoints from `/.well-known/openid-configuration` and present a **"Sign in with SSO (Authentik)"** button.
 
 ---
 

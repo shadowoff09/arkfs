@@ -10,22 +10,16 @@ services:
       - ROOT_PATH=/data
       - RUST_LOG=arkfs=info
 
-      # -------------------------------------------------------------
       # Security & Session Management
-      # -------------------------------------------------------------
       # Secret key used to sign HTTP-only session cookies.
       # Generate a random 64-character string (e.g., `openssl rand -hex 32`):
       - SESSION_SECRET=change_me_to_a_secure_random_string_with_at_least_64_chars
 
-      # -------------------------------------------------------------
       # Option 1: Local Password Authentication
-      # -------------------------------------------------------------
       # Set a local administrator password. Leave blank ("") if using OIDC only.
       - PASSWORD=supersecretpassword
 
-      # -------------------------------------------------------------
       # Option 2: OpenID Connect (OIDC) SSO (Authentik, Keycloak, Authelia)
-      # -------------------------------------------------------------
       # Uncomment the variables below to enable SSO authentication:
       # - OIDC_ISSUER_URL=https://auth.example.com/application/o/arkfs/
       # - OIDC_CLIENT_ID=your_client_id_here

@@ -19,7 +19,7 @@ use tower_http::trace::TraceLayer;
 use tracing::info;
 
 #[derive(RustEmbed)]
-#[folder = "ui/"]
+#[folder = "web/dist/"]
 struct Assets;
 
 #[derive(Clone)]
@@ -131,6 +131,7 @@ async fn main() {
             get(files::get_file_content).put(files::save_file_content),
         )
         .route("/upload", post(files::upload_file))
+        .route("/file/upload", post(files::upload_file))
         .route("/download", get(files::download_file))
         .route("/mkdir", post(files::create_directory))
         .route("/rename", post(files::rename_item))
@@ -153,24 +154,25 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-// Serve embedded UI assets
+// Serve embedded UI assets with SPA fallback
 async fn serve_embedded_asset(uri: Uri) -> impl IntoResponse {
     let mut path = uri.path().trim_start_matches('/').to_string();
 
-    if path.starts_with("assets/") {
-        path = path.strip_prefix("assets/").unwrap().to_string();
-    }
-
-    if path.is_empty() || path == "/" {
+    if path.is_empty() {
         path = "index.html".to_string();
     }
 
     match Assets::get(&path) {
         Some(content) => {
             let mime = from_path(&path).first_or_octet_stream();
+            let cache_control = if path.starts_with("assets/") {
+                "public, max-age=31536000, immutable"
+            } else {
+                "no-cache"
+            };
             Response::builder()
                 .header(header::CONTENT_TYPE, mime.as_ref())
-                .header(header::CACHE_CONTROL, "public, max-age=3600")
+                .header(header::CACHE_CONTROL, cache_control)
                 .body(Body::from(content.data.into_owned()))
                 .unwrap()
         }
@@ -178,6 +180,7 @@ async fn serve_embedded_asset(uri: Uri) -> impl IntoResponse {
             if let Some(content) = Assets::get("index.html") {
                 Response::builder()
                     .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                    .header(header::CACHE_CONTROL, "no-cache")
                     .body(Body::from(content.data.into_owned()))
                     .unwrap()
             } else {

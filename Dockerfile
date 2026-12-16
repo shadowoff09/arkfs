@@ -1,22 +1,31 @@
-# Multi-stage static binary build for ArkFS
+# Stage 1: Build React frontend
+FROM node:20-alpine AS frontend
+WORKDIR /app/web
 
+COPY web/package.json web/package-lock.json* ./
+RUN npm ci || npm install
+
+COPY web/ ./
+RUN npm run build
+
+# Stage 2: Build static Rust binary with embedded frontend
 FROM rust:alpine AS builder
 RUN apk add --no-cache musl-dev
 WORKDIR /app
 
-# Build and cache dependencies
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src ui && \
+RUN mkdir -p src web/dist && \
     echo "fn main() {}" > src/main.rs && \
-    touch ui/index.html && \
+    touch web/dist/index.html && \
     cargo build --release --locked && \
-    rm -rf src ui
+    rm -rf src web/dist
 
 COPY Cargo.toml Cargo.lock ./
 COPY src/ ./src/
-COPY ui/ ./ui/
+COPY --from=frontend /app/web/dist ./web/dist
 RUN touch src/main.rs && cargo build --release --locked
 
+# Stage 3: Minimal runtime image
 FROM alpine:3.20
 
 RUN addgroup -S -g 1000 arkfs && \

@@ -3,7 +3,7 @@ name = "arkfs"
 version = "0.2.0"
 edition = "2021"
 authors = ["ArkFS Contributors"]
-description = "Minimalist, ultra-lightweight and blazingly fast single-binary file browser in Rust with OIDC SSO"
+description = "Minimalist and memory-efficient web file manager."
 
 [dependencies]
 axum = { version = "0.7", features = ["multipart"] }
