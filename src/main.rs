@@ -7,7 +7,7 @@ use axum::{
     http::{header, StatusCode, Uri},
     middleware,
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{delete, get, post},
     Router,
 };
 use axum_extra::extract::cookie::Key;

@@ -8,11 +8,11 @@ use axum::{
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use futures_util::StreamExt;
-use md5::{Digest as Md5Digest, Md5};
+use md5::Md5;
 use mime_guess::from_path;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as Sha2Digest, Sha256};
+use sha2::{Digest, Sha256};
 use std::{
     fs::File as StdFile,
     io::{Read, Seek, Write},
