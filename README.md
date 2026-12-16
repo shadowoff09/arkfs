@@ -14,13 +14,36 @@
 - **Single Binary (< 20 MB Docker Image):** Zero external runtime dependencies. Modern React 18 + TypeScript + Tailwind CSS web interface embedded directly inside the Rust executable via `rust-embed`.
 - **Ultra-Low Resource Footprint:** Idles at **< 10 MB RAM**. Compiled with aggressive optimizations (`opt-level = "z"`, `lto = true`, `panic = "abort"`, and symbol stripping).
 - **Multi-Architecture Support:** Ready-to-use Docker images published for both `linux/amd64` and `linux/arm64` (Raspberry Pi, Apple Silicon, AWS Graviton).
-- **Direct Stream Uploads:** Zero RAM buffering. HTTP multipart uploads stream directly to disk chunk-by-chunk, seamlessly supporting multi-gigabyte files without memory pressure.
-- **Integrated Text & Code Editor:** View, edit, and save plain text or code files directly in the browser with <kbd>Ctrl</kbd> + <kbd>S</kbd> shortcut support.
+- **Direct Stream Uploads:** Zero RAM buffering. Direct disk streaming chunk-by-chunk, seamlessly supporting multi-gigabyte files without memory pressure.
+- **Inline Media Preview & HTTP Range Streaming:**
+  - Image lightbox with zoom, rotation, and sibling slideshow navigation.
+  - HTML5 video and audio playback with RFC 7233 byte-range seeking (`206 Partial Content`).
+  - Native inline PDF viewing.
+- **Multi-Select Batch Operations:**
+  - Select items across Table, Grid, and Compact views.
+  - Batch delete, batch move, and batch on-the-fly `.zip` download stream.
+- **Server-Side Archive Management:**
+  - Extract `.zip`, `.tar`, `.tar.gz`, and `.tgz` archives directly on the server.
+  - Compress selected files and folders into `.zip` archives directly in the folder.
+- **Global Recursive Search & Command Palette (<kbd>Ctrl</kbd> + <kbd>K</kbd>):**
+  - Instant recursive file and folder search across the entire storage directory.
+  - Fast command execution for new items, layout switches, themes, and navigation.
+- **Public Share Links:**
+  - Generate temporary tokenized download links (`/s/:token`) with configurable expiry (1h, 24h, 7d, 30d, or never).
+  - Optional password protection for public links.
+- **Storage Metrics & File Verification:**
+  - Live disk space utilization bar.
+  - File inspector modal with on-demand **SHA-256** and **MD5** cryptographic checksum generation.
+- **Embedded Monaco Code Editor & Theming Engine:**
+  - Syntax highlighting for 80+ programming languages.
+  - Multiple built-in themes (Dark, Dracula, Nord, Monokai, Cyberpunk, Light, etc.) with support for importing custom VSCode `.json` themes.
+- **Multiple Explorer Layouts:** Table, Grid Cards, and Compact List views.
 - **Hybrid & SSO Authentication:**
   - **OpenID Connect (OIDC / OAuth2):** Native support for Authentik, Keycloak, and Authelia with automated discovery and PKCE (S256).
   - **Local Password:** Simple master password support for standalone access.
   - **Dual Mode:** Display both "Log in with SSO" and the password prompt side by side.
   - **Public Mode:** No authentication required if neither method is configured.
+  - **Hot-Reload In-App Settings:** Configure OIDC, password, and system defaults directly from the web UI with settings persisted in `.arkfs_config.json`.
 - **Strict Security:** Robust path traversal protection blocking parent directory references (`../`) and unauthorized root prefixes with `403 Forbidden`. Sessions managed via signed HTTP-only cookies (`SameSite=Lax`).
 
 ---
