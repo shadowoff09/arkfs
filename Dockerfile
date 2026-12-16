@@ -1,6 +1,7 @@
 # Stage 1: Build React frontend
-FROM node:20-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:20-alpine AS frontend
 WORKDIR /app/web
+ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 COPY web/package.json web/package-lock.json* ./
 RUN npm ci || npm install
@@ -37,7 +38,6 @@ COPY --from=builder /app/target/release/arkfs /usr/local/bin/arkfs
 
 ENV PORT=8080
 ENV ROOT_PATH=/data
-ENV PASSWORD=""
 
 USER arkfs:arkfs
 WORKDIR /data
