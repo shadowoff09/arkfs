@@ -3,7 +3,7 @@
 [![CI/CD Release](https://github.com/shadowoff09/arkfs/actions/workflows/release.yml/badge.svg)](https://github.com/shadowoff09/arkfs/actions/workflows/release.yml)
 [![Container Size](https://img.shields.io/badge/image%20size-%3C%2015%20MB-blue.svg)](https://github.com/shadowoff09/arkfs/pkgs/container/arkfs)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
-[![Multi-Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-orange.svg)](https://github.com/shadowoff09/arkfs/pkgs/container/arkfs)
+[![Arch](https://img.shields.io/badge/arch-amd64-blue.svg)](https://github.com/shadowoff09/arkfs/pkgs/container/arkfs)
 
 **ArkFS** is a minimalist, ultra-lightweight, and blazingly fast single-binary web file manager written in **Rust** using **Axum** and **Tokio**. It is designed to run in Docker containers as a drop-in replacement for bulky or discontinued tools (such as FileBrowser), featuring built-in **OIDC SSO (Authentik, Keycloak, Authelia)** and direct disk streaming.
 
@@ -13,7 +13,7 @@
 
 - **Single Binary (< 20 MB Docker Image):** Zero external runtime dependencies. Modern React 18 + TypeScript + Tailwind CSS web interface embedded directly inside the Rust executable via `rust-embed`.
 - **Ultra-Low Resource Footprint:** Idles at **< 10 MB RAM**. Compiled with aggressive optimizations (`opt-level = "z"`, `lto = true`, `panic = "abort"`, and symbol stripping).
-- **Multi-Architecture Support:** Ready-to-use Docker images published for both `linux/amd64` and `linux/arm64` (Raspberry Pi, Apple Silicon, AWS Graviton).
+- **Optimized for x86_64:** Ready-to-use Docker images published for `linux/amd64` (Standard VPS, dedicated servers, and NAS).
 - **Direct Stream Uploads:** Zero RAM buffering. Direct disk streaming chunk-by-chunk, seamlessly supporting multi-gigabyte files without memory pressure.
 - **Inline Media Preview & HTTP Range Streaming:**
   - Image lightbox with zoom, rotation, and sibling slideshow navigation.
