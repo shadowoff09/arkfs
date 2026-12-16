@@ -1,0 +1,43 @@
+services:
+  arkfs:
+    image: ghcr.io/shadowoff09/arkfs:latest
+    container_name: arkfs
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - ROOT_PATH=/data
+      - RUST_LOG=arkfs=info
+
+      # -------------------------------------------------------------
+      # Security & Session Management
+      # -------------------------------------------------------------
+      # Secret key used to sign HTTP-only session cookies.
+      # Generate a random 64-character string (e.g., `openssl rand -hex 32`):
+      - SESSION_SECRET=change_me_to_a_secure_random_string_with_at_least_64_chars
+
+      # -------------------------------------------------------------
+      # Option 1: Local Password Authentication
+      # -------------------------------------------------------------
+      # Set a local administrator password. Leave blank ("") if using OIDC only.
+      - PASSWORD=supersecretpassword
+
+      # -------------------------------------------------------------
+      # Option 2: OpenID Connect (OIDC) SSO (Authentik, Keycloak, Authelia)
+      # -------------------------------------------------------------
+      # Uncomment the variables below to enable SSO authentication:
+      # - OIDC_ISSUER_URL=https://auth.example.com/application/o/arkfs/
+      # - OIDC_CLIENT_ID=your_client_id_here
+      # - OIDC_CLIENT_SECRET=your_client_secret_here
+      # - OIDC_REDIRECT_URL=https://files.example.com/api/auth/oidc/callback
+
+    volumes:
+      # Mount the persistent directory to expose inside the file browser
+      - /path/to/your/files:/data
+      # Or use a named Docker volume instead:
+      # - arkfs_data:/data
+
+# volumes:
+#   arkfs_data:
+#     driver: local
