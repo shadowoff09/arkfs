@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import Editor, { loader, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import editorWorker from 'monaco-editor/editor/editor.worker.js?worker';
@@ -6,10 +7,27 @@ import jsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import cssWorker from 'monaco-editor/language/css/css.worker.js?worker';
 import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
-import { X, Save, FileCode2, Check, Loader2 } from 'lucide-react';
+import {
+  Dialog,
+  DialogHeader,
+  Layout,
+  LayoutHeader,
+  LayoutContent,
+  HStack,
+  VStack,
+  Text,
+  Badge,
+  Kbd,
+  Button,
+  Banner,
+  Center,
+  Spinner,
+  NavIcon,
+} from '@astryxdesign/core';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
+import { Save, FileCode2, Check } from 'lucide-react';
 import { findTheme, getActiveThemeId } from '../utils/theme';
 
-// Configure local Monaco workers for offline / single-binary embedding
 self.MonacoEnvironment = {
   getWorker(_, label) {
     if (label === 'json') return new jsonWorker();
@@ -22,12 +40,23 @@ self.MonacoEnvironment = {
 
 loader.config({ monaco });
 
-interface FileEditorProps {
+interface FileEditorModalProps {
   filePath: string;
   onClose: () => void;
   onSaved: () => void;
   currentThemeId?: string;
 }
+
+const styles = stylex.create({
+  editorContainer: {
+    height: '72vh',
+    backgroundColor: colorVars['--color-background-body'],
+  },
+  iconSm: {
+    width: 16,
+    height: 16,
+  },
+});
 
 function getMonacoLanguage(filename: string): string {
   const lower = filename.toLowerCase();
@@ -77,7 +106,12 @@ function getMonacoLanguage(filename: string): string {
   return map[ext] || 'plaintext';
 }
 
-export function FileEditor({ filePath, onClose, onSaved, currentThemeId }: FileEditorProps) {
+export function FileEditorModal({
+  filePath,
+  onClose,
+  onSaved,
+  currentThemeId,
+}: FileEditorModalProps) {
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -170,112 +204,103 @@ export function FileEditor({ filePath, onClose, onSaved, currentThemeId }: FileE
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSave();
-      } else if (e.key === 'Escape') {
-        onClose();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleSave, onClose]);
+  }, [handleSave]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
-      <div className="bg-theme-surface border border-theme-border rounded-2xl w-full max-w-6xl h-[88vh] flex flex-col shadow-2xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-3 border-b border-theme-border flex items-center justify-between bg-theme-surface">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-1.5 bg-theme-accent/15 text-theme-accent rounded-lg border border-theme-accent/30">
-              <FileCode2 className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-theme-text truncate">{filename}</h3>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-theme-muted text-theme-text-muted font-mono uppercase">
-                  {language}
-                </span>
-              </div>
-              <p className="text-xs text-theme-text-muted font-mono truncate">{filePath}</p>
-            </div>
-          </div>
+    <Dialog
+      isOpen
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      width="min(92vw, 1152px)"
+      maxHeight="92vh"
+      padding={0}
+      purpose="form"
+    >
+      <Layout height="auto">
+        <LayoutHeader hasDivider>
+          <DialogHeader
+            title={
+              <HStack gap={2} align="center">
+                <NavIcon icon={<FileCode2 className={stylex.props(styles.iconSm).className} />} />
+                <Text type="large">{filename}</Text>
+                <Badge label={language.toUpperCase()} />
+              </HStack>
+            }
+            subtitle={filePath}
+            onOpenChange={(open) => {
+              if (!open) onClose();
+            }}
+            endContent={
+              <HStack gap={2} align="center">
+                <Kbd keys="mod+s" />
+                <Button
+                  size="sm"
+                  variant={savedFlag ? 'secondary' : 'primary'}
+                  label={savedFlag ? 'Saved' : 'Save'}
+                  isLoading={saving}
+                  isDisabled={loading}
+                  icon={
+                    savedFlag ? (
+                      <Check className={stylex.props(styles.iconSm).className} />
+                    ) : (
+                      <Save className={stylex.props(styles.iconSm).className} />
+                    )
+                  }
+                  onClick={handleSave}
+                />
+              </HStack>
+            }
+          />
+        </LayoutHeader>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs text-theme-text-muted hidden sm:inline mr-2">
-              <kbd className="px-1.5 py-0.5 bg-theme-muted border border-theme-border rounded text-theme-text font-mono text-[11px]">
-                Ctrl+S
-              </kbd>{' '}
-              to save
-            </span>
-
-            <button
-              onClick={handleSave}
-              disabled={loading || saving}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                savedFlag
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-theme-accent hover:opacity-90 text-white disabled:opacity-50'
-              }`}
-            >
-              {saving ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : savedFlag ? (
-                <Check className="w-3.5 h-3.5" />
+        <LayoutContent padding={0} isScrollable={false}>
+          <VStack gap={0}>
+            {error && <Banner status="error" title={error} container="section" />}
+            <VStack xstyle={styles.editorContainer}>
+              {loading ? (
+                <Center height="100%">
+                  <HStack gap={2} align="center">
+                    <Spinner size="sm" />
+                    <Text type="supporting">Loading file...</Text>
+                  </HStack>
+                </Center>
               ) : (
-                <Save className="w-3.5 h-3.5" />
+                <Editor
+                  height="100%"
+                  language={language}
+                  value={content}
+                  theme={activeTheme.type === 'dark' ? 'vs-dark' : 'vs'}
+                  onMount={handleEditorMount}
+                  onChange={(val) => {
+                    const next = val ?? '';
+                    setContent(next);
+                    contentRef.current = next;
+                  }}
+                  options={{
+                    fontFamily: "'JetBrains Mono', Consolas, monospace",
+                    fontSize: 13,
+                    lineHeight: 20,
+                    minimap: { enabled: true },
+                    scrollBeyondLastLine: false,
+                    wordWrap: 'on',
+                    automaticLayout: true,
+                    tabSize: 2,
+                    cursorBlinking: 'smooth',
+                    smoothScrolling: true,
+                    renderLineHighlight: 'all',
+                  }}
+                />
               )}
-              <span>{savedFlag ? 'Saved' : 'Save'}</span>
-            </button>
-
-            <button
-              onClick={onClose}
-              title="Close Editor"
-              className="p-1.5 rounded-lg text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        {error && (
-          <div className="px-4 py-2 bg-rose-500/10 border-b border-rose-500/20 text-xs text-rose-400">
-            {error}
-          </div>
-        )}
-
-        <div className="flex-1 bg-theme-app overflow-hidden relative">
-          {loading ? (
-            <div className="flex-1 h-full flex items-center justify-center text-theme-text-muted text-sm gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-theme-accent" />
-              <span>Loading file...</span>
-            </div>
-          ) : (
-            <Editor
-              height="100%"
-              language={language}
-              value={content}
-              theme={activeTheme.type === 'dark' ? 'vs-dark' : 'vs'}
-              onMount={handleEditorMount}
-              onChange={(val) => {
-                const next = val ?? '';
-                setContent(next);
-                contentRef.current = next;
-              }}
-              options={{
-                fontFamily: "'JetBrains Mono', Consolas, monospace",
-                fontSize: 13,
-                lineHeight: 20,
-                minimap: { enabled: true },
-                scrollBeyondLastLine: false,
-                wordWrap: 'on',
-                automaticLayout: true,
-                tabSize: 2,
-                cursorBlinking: 'smooth',
-                smoothScrolling: true,
-                renderLineHighlight: 'all',
-              }}
-            />
-          )}
-        </div>
-      </div>
-    </div>
+            </VStack>
+          </VStack>
+        </LayoutContent>
+      </Layout>
+    </Dialog>
   );
 }

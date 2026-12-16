@@ -9,15 +9,19 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@astryxdesign/core": "^0.7.27",
+    "@astryxdesign/theme-neutral": "^0.7.27",
     "@monaco-editor/react": "^4.7.0",
+    "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^0.468.0",
     "monaco-editor": "^0.58.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@stylexjs/unplugin": "^0.19.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.49",

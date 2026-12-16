@@ -1,6 +1,15 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import {
-  Search,
+  CommandPalette as AstryxCommandPalette,
+  HStack,
+  VStack,
+  Text,
+  Badge,
+  type SearchableItem,
+  type SearchSource,
+} from '@astryxdesign/core';
+import {
   FilePlus,
   FolderPlus,
   Upload,
@@ -11,11 +20,11 @@ import {
   Palette,
   Share2,
   LogOut,
-  Loader2,
 } from 'lucide-react';
 import type { ExplorerLayout, SearchResultItem } from '../types';
 import { BUILTIN_THEMES } from '../utils/theme';
 import { FileIcon } from './FileIcon';
+import { formatBytes } from '../utils/format';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -32,13 +41,26 @@ interface CommandPaletteProps {
   onLogout: () => void;
 }
 
-interface ActionCommand {
-  id: string;
-  title: string;
-  category: 'Actions' | 'Layout' | 'Themes';
-  icon: React.ReactNode;
-  run: () => void;
+interface PaletteAuxData {
+  group: string;
+  kind: 'file' | 'action';
+  fileItem?: SearchResultItem;
+  icon?: React.ReactNode;
+  run?: () => void;
 }
+
+type PaletteItem = SearchableItem<PaletteAuxData>;
+
+const styles = stylex.create({
+  iconSm: {
+    width: 16,
+    height: 16,
+    flexShrink: 0,
+  },
+  row: {
+    width: '100%',
+  },
+});
 
 export function CommandPalette({
   isOpen,
@@ -54,309 +76,262 @@ export function CommandPalette({
   onChangeTheme,
   onLogout,
 }: CommandPaletteProps) {
-  const [query, setQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const actions: ActionCommand[] = [
-    {
-      id: 'new-file',
-      title: 'Create New File...',
-      category: 'Actions',
-      icon: <FilePlus className="w-4 h-4 text-theme-accent" />,
-      run: () => {
-        onClose();
-        onNewFile();
-      },
-    },
-    {
-      id: 'new-folder',
-      title: 'Create New Folder...',
-      category: 'Actions',
-      icon: <FolderPlus className="w-4 h-4 text-theme-accent" />,
-      run: () => {
-        onClose();
-        onNewFolder();
-      },
-    },
-    {
-      id: 'upload',
-      title: 'Upload Files...',
-      category: 'Actions',
-      icon: <Upload className="w-4 h-4 text-theme-accent" />,
-      run: () => {
-        onClose();
-        onTriggerUpload();
-      },
-    },
-    {
-      id: 'shares',
-      title: 'Public Share Links...',
-      category: 'Actions',
-      icon: <Share2 className="w-4 h-4 text-theme-accent" />,
-      run: () => {
-        onClose();
-        onOpenShares();
-      },
-    },
-    {
-      id: 'settings',
-      title: 'Settings & Administration...',
-      category: 'Actions',
-      icon: <Settings className="w-4 h-4 text-theme-accent" />,
-      run: () => {
-        onClose();
-        onOpenSettings();
-      },
-    },
-    {
-      id: 'layout-table',
-      title: 'Switch to Table View',
-      category: 'Layout',
-      icon: <LayoutList className="w-4 h-4 text-theme-text-muted" />,
-      run: () => {
-        onClose();
-        onChangeLayout('table');
-      },
-    },
-    {
-      id: 'layout-grid',
-      title: 'Switch to Grid View',
-      category: 'Layout',
-      icon: <LayoutGrid className="w-4 h-4 text-theme-text-muted" />,
-      run: () => {
-        onClose();
-        onChangeLayout('grid');
-      },
-    },
-    {
-      id: 'layout-compact',
-      title: 'Switch to Compact View',
-      category: 'Layout',
-      icon: <ListFilter className="w-4 h-4 text-theme-text-muted" />,
-      run: () => {
-        onClose();
-        onChangeLayout('compact');
-      },
-    },
-    ...BUILTIN_THEMES.map((t) => ({
-      id: `theme-${t.id}`,
-      title: `Theme: ${t.name}`,
-      category: 'Themes' as const,
-      icon: <Palette className="w-4 h-4 text-theme-accent" />,
-      run: () => {
-        onClose();
-        onChangeTheme(t.id);
-      },
-    })),
-    {
-      id: 'logout',
-      title: 'Sign Out of ArkFS',
-      category: 'Actions',
-      icon: <LogOut className="w-4 h-4 text-rose-400" />,
-      run: () => {
-        onClose();
-        onLogout();
-      },
-    },
-  ];
+  const actionItems = useMemo<PaletteItem[]>(() => {
+    const iconCls = stylex.props(styles.iconSm).className;
 
-  // Global Ctrl+K trigger handled in parent; here we autofocus
-  useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSearchResults([]);
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
+    const actions: PaletteItem[] = [
+      {
+        id: 'action:new-file',
+        label: 'Create New File...',
+        auxiliaryData: {
+          group: 'Commands',
+          kind: 'action',
+          icon: <FilePlus className={iconCls} />,
+          run: onNewFile,
+        },
+      },
+      {
+        id: 'action:new-folder',
+        label: 'Create New Folder...',
+        auxiliaryData: {
+          group: 'Commands',
+          kind: 'action',
+          icon: <FolderPlus className={iconCls} />,
+          run: onNewFolder,
+        },
+      },
+      {
+        id: 'action:upload',
+        label: 'Upload Files...',
+        auxiliaryData: {
+          group: 'Commands',
+          kind: 'action',
+          icon: <Upload className={iconCls} />,
+          run: onTriggerUpload,
+        },
+      },
+      {
+        id: 'action:shares',
+        label: 'Public Share Links...',
+        auxiliaryData: {
+          group: 'Commands',
+          kind: 'action',
+          icon: <Share2 className={iconCls} />,
+          run: onOpenShares,
+        },
+      },
+      {
+        id: 'action:settings',
+        label: 'Settings & Administration...',
+        auxiliaryData: {
+          group: 'Commands',
+          kind: 'action',
+          icon: <Settings className={iconCls} />,
+          run: onOpenSettings,
+        },
+      },
+      {
+        id: 'action:layout-table',
+        label: 'Switch to Table View',
+        auxiliaryData: {
+          group: 'Layout',
+          kind: 'action',
+          icon: <LayoutList className={iconCls} />,
+          run: () => onChangeLayout('table'),
+        },
+      },
+      {
+        id: 'action:layout-grid',
+        label: 'Switch to Grid View',
+        auxiliaryData: {
+          group: 'Layout',
+          kind: 'action',
+          icon: <LayoutGrid className={iconCls} />,
+          run: () => onChangeLayout('grid'),
+        },
+      },
+      {
+        id: 'action:layout-compact',
+        label: 'Switch to Compact View',
+        auxiliaryData: {
+          group: 'Layout',
+          kind: 'action',
+          icon: <ListFilter className={iconCls} />,
+          run: () => onChangeLayout('compact'),
+        },
+      },
+      ...BUILTIN_THEMES.map((t) => ({
+        id: `action:theme-${t.id}`,
+        label: `Theme: ${t.name}`,
+        auxiliaryData: {
+          group: 'Themes',
+          kind: 'action' as const,
+          icon: <Palette className={iconCls} />,
+          run: () => onChangeTheme(t.id),
+        },
+      })),
+      {
+        id: 'action:logout',
+        label: 'Sign Out of ArkFS',
+        auxiliaryData: {
+          group: 'Commands',
+          kind: 'action',
+          icon: <LogOut className={iconCls} />,
+          run: onLogout,
+        },
+      },
+    ];
+
+    return actions;
+  }, [
+    onNewFile,
+    onNewFolder,
+    onTriggerUpload,
+    onOpenShares,
+    onOpenSettings,
+    onChangeLayout,
+    onChangeTheme,
+    onLogout,
+  ]);
+
+  const itemMapRef = useRef<Map<string, PaletteItem>>(new Map());
+
+  const searchSource = useMemo<SearchSource<PaletteItem>>(() => {
+    const map = new Map<string, PaletteItem>();
+    for (const item of actionItems) {
+      map.set(item.id, item);
     }
-  }, [isOpen]);
+    itemMapRef.current = map;
 
-  // Debounced server search
-  useEffect(() => {
-    if (!query.trim()) {
-      setSearchResults([]);
-      setSearching(false);
-      return;
-    }
+    return {
+      cancel() {
+        abortRef.current?.abort();
+        abortRef.current = null;
+      },
+      bootstrap() {
+        return actionItems;
+      },
+      async search(query, context) {
+        const trimmed = query.trim();
+        const lower = trimmed.toLowerCase();
+        const matchingActions = lower
+          ? actionItems.filter(
+              (a) =>
+                a.label.toLowerCase().includes(lower) ||
+                a.auxiliaryData?.group.toLowerCase().includes(lower)
+            )
+          : actionItems;
 
-    setSearching(true);
-    const timer = setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(query.trim())}`)
-        .then((res) => res.json())
-        .then((data: { results: SearchResultItem[] }) => {
-          setSearchResults(data.results || []);
-        })
-        .catch(() => {})
-        .finally(() => {
-          setSearching(false);
-        });
-    }, 200);
+        if (!trimmed) {
+          return matchingActions;
+        }
 
-    return () => clearTimeout(timer);
-  }, [query]);
+        if (context) {
+          context.update(matchingActions);
+        }
 
-  if (!isOpen) return null;
+        abortRef.current?.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
 
-  const filteredActions = actions.filter((a) =>
-    a.title.toLowerCase().includes(query.toLowerCase())
-  );
+        try {
+          const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
+            signal: controller.signal,
+          });
+          if (!res.ok) return matchingActions;
+          const data: { results?: SearchResultItem[] } = await res.json();
+          const fileItems: PaletteItem[] = (data.results || []).map((file) => {
+            const paletteItem: PaletteItem = {
+              id: `file:${file.path}`,
+              label: file.name,
+              auxiliaryData: {
+                group: 'Matching Files & Folders',
+                kind: 'file',
+                fileItem: file,
+              },
+            };
+            itemMapRef.current.set(paletteItem.id, paletteItem);
+            return paletteItem;
+          });
 
-  const totalItems = searchResults.length + filteredActions.length;
+          return [...fileItems, ...matchingActions];
+        } catch {
+          return matchingActions;
+        }
+      },
+    };
+  }, [actionItems]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
+  const handleSelect = useCallback(
+    (id: string) => {
+      const selected = itemMapRef.current.get(id);
+      if (!selected) return;
+
       onClose();
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % Math.max(1, totalItems));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + totalItems) % Math.max(1, totalItems));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (searchResults.length > 0 && selectedIndex < searchResults.length) {
-        const item = searchResults[selectedIndex];
-        onClose();
-        if (item.is_dir) {
-          onNavigate(item.path);
+      if (selected.auxiliaryData?.kind === 'file' && selected.auxiliaryData.fileItem) {
+        const file = selected.auxiliaryData.fileItem;
+        if (file.is_dir) {
+          onNavigate(file.path);
         } else {
-          onOpenFile(item.path);
+          onOpenFile(file.path);
         }
       } else {
-        const actionIdx = selectedIndex - searchResults.length;
-        if (filteredActions[actionIdx]) {
-          filteredActions[actionIdx].run();
-        }
+        selected.auxiliaryData?.run?.();
       }
+    },
+    [onClose, onNavigate, onOpenFile]
+  );
+
+  const renderItem = useCallback((item: PaletteItem) => {
+    const aux = item.auxiliaryData;
+    if (aux?.kind === 'file' && aux.fileItem) {
+      const file = aux.fileItem;
+      return (
+        <HStack justify="between" align="center" gap={3} xstyle={styles.row}>
+          <HStack gap={2} align="center">
+            <FileIcon isDir={file.is_dir} name={file.name} size="sm" />
+            <VStack gap={0}>
+              <Text type="label" maxLines={1}>
+                {file.name}
+              </Text>
+              <Text type="supporting" maxLines={1}>
+                {file.path}
+              </Text>
+            </VStack>
+          </HStack>
+          <Badge
+            label={file.is_dir ? 'DIR' : formatBytes(file.size, 0)}
+            variant="neutral"
+          />
+        </HStack>
+      );
     }
-  };
+
+    return (
+      <HStack justify="between" align="center" gap={3} xstyle={styles.row}>
+        <HStack gap={2} align="center">
+          {aux?.icon}
+          <Text type="label">{item.label}</Text>
+        </HStack>
+        {aux?.group && <Text type="supporting">{aux.group}</Text>}
+      </HStack>
+    );
+  }, []);
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-start justify-center pt-[12vh] p-4"
-      onClick={onClose}
-    >
-      <div
-        className="bg-theme-surface border border-theme-border rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Search input header */}
-        <div className="px-4 py-3 border-b border-theme-border flex items-center gap-3 bg-theme-surface">
-          <Search className="w-5 h-5 text-theme-text-muted shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setSelectedIndex(0);
-            }}
-            onKeyDown={handleKeyDown}
-            placeholder="Type a file name, path, or command (Esc to close)..."
-            className="w-full bg-transparent text-sm text-theme-text placeholder-theme-text-muted/60 focus:outline-none"
-          />
-          {searching && <Loader2 className="w-4 h-4 animate-spin text-theme-accent shrink-0" />}
-        </div>
-
-        {/* Results list */}
-        <div className="max-h-[60vh] overflow-y-auto p-2 space-y-1 text-xs">
-          {searchResults.length > 0 && (
-            <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-theme-text-muted">
-              Matching Files & Folders ({searchResults.length})
-            </div>
-          )}
-
-          {searchResults.map((item, idx) => {
-            const isSelected = selectedIndex === idx;
-
-            return (
-              <div
-                key={item.path}
-                onClick={() => {
-                  onClose();
-                  if (item.is_dir) {
-                    onNavigate(item.path);
-                  } else {
-                    onOpenFile(item.path);
-                  }
-                }}
-                className={`flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition ${
-                  isSelected ? 'bg-theme-accent text-white' : 'hover:bg-theme-muted text-theme-text'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <FileIcon isDir={item.is_dir} name={item.name} size="sm" />
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{item.name}</div>
-                    <div
-                      className={`text-[10px] font-mono truncate ${
-                        isSelected ? 'text-white/80' : 'text-theme-text-muted'
-                      }`}
-                    >
-                      {item.path}
-                    </div>
-                  </div>
-                </div>
-
-                <span
-                  className={`text-[10px] font-mono shrink-0 ml-2 ${
-                    isSelected ? 'text-white/80' : 'text-theme-text-muted'
-                  }`}
-                >
-                  {item.is_dir ? 'DIR' : `${Math.round(item.size / 1024)} KB`}
-                </span>
-              </div>
-            );
-          })}
-
-          {filteredActions.length > 0 && (
-            <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-theme-text-muted mt-2">
-              Commands & Quick Actions
-            </div>
-          )}
-
-          {filteredActions.map((action, idx) => {
-            const itemIdx = searchResults.length + idx;
-            const isSelected = selectedIndex === itemIdx;
-
-            return (
-              <div
-                key={action.id}
-                onClick={action.run}
-                className={`flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition ${
-                  isSelected ? 'bg-theme-accent text-white' : 'hover:bg-theme-muted text-theme-text'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className={isSelected ? 'text-white' : ''}>{action.icon}</div>
-                  <span className="font-medium">{action.title}</span>
-                </div>
-                <span
-                  className={`text-[10px] uppercase font-mono ${
-                    isSelected ? 'text-white/80' : 'text-theme-text-muted'
-                  }`}
-                >
-                  {action.category}
-                </span>
-              </div>
-            );
-          })}
-
-          {searchResults.length === 0 && filteredActions.length === 0 && (
-            <div className="py-8 text-center text-theme-text-muted">
-              No files or commands matching "{query}"
-            </div>
-          )}
-        </div>
-
-        {/* Footer shortcuts hint */}
-        <div className="px-4 py-2 border-t border-theme-border bg-theme-surface/60 flex items-center justify-between text-[11px] text-theme-text-muted">
-          <span>Navigate with ↑ / ↓, select with Enter</span>
-          <span>Esc to exit</span>
-        </div>
-      </div>
-    </div>
+    <AstryxCommandPalette
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      searchSource={searchSource}
+      onValueChange={handleSelect}
+      renderItem={renderItem}
+      label="Search files and commands"
+      emptySearchText="No matching files or commands"
+      emptyBootstrapText="Type a file name, path, or command..."
+    />
   );
 }

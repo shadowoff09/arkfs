@@ -1,3 +1,6 @@
+import { memo } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
 import {
   Folder,
   File,
@@ -18,34 +21,46 @@ interface FileIconProps {
   isDir: boolean;
   name: string;
   size?: 'sm' | 'md' | 'lg';
-  className?: string;
 }
 
-export function FileIcon({ isDir, name, size = 'sm', className = '' }: FileIconProps) {
-  const sizeClasses = {
-    sm: 'w-5 h-5 shrink-0',
-    md: 'w-8 h-8 shrink-0',
-    lg: 'w-12 h-12 shrink-0',
-  }[size];
+const styles = stylex.create({
+  sm: { width: 20, height: 20, flexShrink: 0 },
+  md: { width: 32, height: 32, flexShrink: 0 },
+  lg: { width: 48, height: 48, flexShrink: 0 },
+  dir: { color: colorVars['--color-icon-yellow'] },
+  shell: { color: colorVars['--color-icon-green'] },
+  binary: { color: colorVars['--color-icon-secondary'] },
+  code: { color: colorVars['--color-icon-blue'] },
+  config: { color: colorVars['--color-icon-yellow'] },
+  db: { color: colorVars['--color-icon-cyan'] },
+  sheet: { color: colorVars['--color-icon-green'] },
+  doc: { color: colorVars['--color-icon-primary'] },
+  image: { color: colorVars['--color-icon-teal'] },
+  audio: { color: colorVars['--color-icon-pink'] },
+  video: { color: colorVars['--color-icon-purple'] },
+  archive: { color: colorVars['--color-icon-orange'] },
+  key: { color: colorVars['--color-icon-red'] },
+  defaultFile: { color: colorVars['--color-icon-secondary'] },
+});
+
+export const FileIcon = memo(function FileIcon({ isDir, name, size = 'sm' }: FileIconProps) {
+  const sizeClass = stylex.props(styles[size]).className;
 
   if (isDir) {
-    return <Folder className={`${sizeClasses} text-amber-400 fill-amber-400/20 ${className}`} />;
+    return <Folder className={stylex.props(styles[size], styles.dir).className} />;
   }
 
   const lower = name.toLowerCase();
   const ext = lower.split('.').pop() || '';
 
-  // Shell & terminal
   if (['sh', 'bash', 'zsh', 'fish', 'bat', 'cmd', 'ps1'].includes(ext)) {
-    return <Terminal className={`${sizeClasses} text-emerald-400 ${className}`} />;
+    return <Terminal className={stylex.props(styles[size], styles.shell).className} />;
   }
 
-  // System / Binary
   if (['exe', 'dll', 'so', 'bin', 'o', 'a', 'iso', 'wasm'].includes(ext)) {
-    return <Cpu className={`${sizeClasses} text-zinc-400 ${className}`} />;
+    return <Cpu className={stylex.props(styles[size], styles.binary).className} />;
   }
 
-  // Code formats
   if (
     [
       'rs',
@@ -71,53 +86,44 @@ export function FileIcon({ isDir, name, size = 'sm', className = '' }: FileIconP
       'svelte',
     ].includes(ext)
   ) {
-    return <FileCode2 className={`${sizeClasses} text-blue-400 ${className}`} />;
+    return <FileCode2 className={stylex.props(styles[size], styles.code).className} />;
   }
 
-  // Data & Configurations
   if (['json', 'yaml', 'yml', 'toml', 'xml', 'env', 'ini', 'conf', 'config'].includes(ext)) {
-    return <FileCode2 className={`${sizeClasses} text-yellow-400 ${className}`} />;
+    return <FileCode2 className={stylex.props(styles[size], styles.config).className} />;
   }
 
-  // Database formats
   if (['sql', 'db', 'sqlite', 'sqlite3', 'prisma'].includes(ext)) {
-    return <Database className={`${sizeClasses} text-cyan-400 ${className}`} />;
+    return <Database className={stylex.props(styles[size], styles.db).className} />;
   }
 
-  // Spreadsheets
   if (['csv', 'tsv', 'xls', 'xlsx', 'ods'].includes(ext)) {
-    return <FileSpreadsheet className={`${sizeClasses} text-emerald-400 ${className}`} />;
+    return <FileSpreadsheet className={stylex.props(styles[size], styles.sheet).className} />;
   }
 
-  // Text & Documents
   if (['txt', 'md', 'markdown', 'pdf', 'doc', 'docx', 'rtf', 'log'].includes(ext)) {
-    return <FileText className={`${sizeClasses} text-zinc-300 ${className}`} />;
+    return <FileText className={stylex.props(styles[size], styles.doc).className} />;
   }
 
-  // Images
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico', 'bmp', 'avif'].includes(ext)) {
-    return <FileImage className={`${sizeClasses} text-teal-400 ${className}`} />;
+    return <FileImage className={stylex.props(styles[size], styles.image).className} />;
   }
 
-  // Audio
   if (['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'wma'].includes(ext)) {
-    return <FileAudio className={`${sizeClasses} text-pink-400 ${className}`} />;
+    return <FileAudio className={stylex.props(styles[size], styles.audio).className} />;
   }
 
-  // Video
   if (['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'wmv'].includes(ext)) {
-    return <FileVideo className={`${sizeClasses} text-purple-400 ${className}`} />;
+    return <FileVideo className={stylex.props(styles[size], styles.video).className} />;
   }
 
-  // Archives
   if (['zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar', 'tgz'].includes(ext)) {
-    return <FileArchive className={`${sizeClasses} text-amber-500 ${className}`} />;
+    return <FileArchive className={stylex.props(styles[size], styles.archive).className} />;
   }
 
-  // Keys & Certificates
   if (['pem', 'crt', 'key', 'pub', 'cer', 'pfx', 'p12', 'gpg'].includes(ext)) {
-    return <FileKey className={`${sizeClasses} text-rose-400 ${className}`} />;
+    return <FileKey className={stylex.props(styles[size], styles.key).className} />;
   }
 
-  return <File className={`${sizeClasses} text-zinc-400 ${className}`} />;
-}
+  return <File className={`${sizeClass ?? ''} ${stylex.props(styles.defaultFile).className ?? ''}`} />;
+});

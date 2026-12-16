@@ -1,4 +1,18 @@
-import { useRef } from 'react';
+import { memo } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import {
+  TopNav,
+  TopNavHeading,
+  NavIcon,
+  Button,
+  IconButton,
+  HStack,
+  Kbd,
+  StatusDot,
+  Text,
+  Divider,
+} from '@astryxdesign/core';
+import { spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import {
   Folder,
   FilePlus,
@@ -12,6 +26,7 @@ import {
 
 interface NavbarProps {
   username: string | null;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
   onNewFile: () => void;
   onNewFolder: () => void;
   onUploadFiles: (files: FileList) => void;
@@ -22,8 +37,22 @@ interface NavbarProps {
   showLogout: boolean;
 }
 
-export function Navbar({
+const styles = stylex.create({
+  hiddenInput: {
+    display: 'none',
+  },
+  iconSm: {
+    width: 16,
+    height: 16,
+  },
+  divider: {
+    height: spacingVars['--spacing-4'],
+  },
+});
+
+export const Navbar = memo(function Navbar({
   username,
+  fileInputRef,
   onNewFile,
   onNewFolder,
   onUploadFiles,
@@ -33,8 +62,6 @@ export function Navbar({
   onLogout,
   showLogout,
 }: NavbarProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       onUploadFiles(e.target.files);
@@ -43,121 +70,95 @@ export function Navbar({
   };
 
   return (
-    <header className="border-b border-theme-border bg-theme-surface/80 backdrop-blur-md sticky top-0 z-30">
-      <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
-        {/* Logo and Brand */}
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-theme-accent/15 text-theme-accent rounded-lg border border-theme-accent/30">
-            <Folder className="w-5 h-5" />
-          </div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-base font-semibold tracking-tight text-theme-text">ArkFS</h1>
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-theme-muted text-theme-text-muted font-mono border border-theme-border">
-              v0.3
-            </span>
-          </div>
-        </div>
-
-        {/* Global Quick Search Button */}
-        <button
+    <TopNav
+      heading={
+        <TopNavHeading
+          logo={<NavIcon icon={<Folder className={stylex.props(styles.iconSm).className} />} />}
+          heading="ArkFS"
+          subheading="v0.3"
+        />
+      }
+      startContent={
+        <Button
+          variant="secondary"
+          size="sm"
+          label="Search files..."
+          icon={<Search className={stylex.props(styles.iconSm).className} />}
+          endContent={<Kbd keys="mod+k" />}
           onClick={onOpenSearch}
-          className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-theme-app border border-theme-border text-xs text-theme-text-muted hover:text-theme-text hover:border-theme-accent/40 transition w-56 md:w-64 justify-between"
-        >
-          <div className="flex items-center gap-2">
-            <Search className="w-3.5 h-3.5" />
-            <span>Search files...</span>
-          </div>
-          <kbd className="px-1.5 py-0.5 rounded bg-theme-muted border border-theme-border text-[10px] font-mono text-theme-text-muted">
-            Ctrl+K
-          </kbd>
-        </button>
-
-        {/* Action Controls */}
-        <div className="flex items-center gap-2">
-          {/* Mobile search trigger */}
-          <button
-            onClick={onOpenSearch}
-            title="Search (Ctrl+K)"
-            className="sm:hidden p-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-
-          <button
+        />
+      }
+      endContent={
+        <HStack gap={2} align="center">
+          <Button
+            variant="secondary"
+            size="sm"
+            label="New File"
+            icon={<FilePlus className={stylex.props(styles.iconSm).className} />}
             onClick={onNewFile}
-            title="New File"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-theme-muted hover:bg-theme-muted/80 text-theme-text border border-theme-border transition"
-          >
-            <FilePlus className="w-4 h-4 text-theme-text-muted" />
-            <span className="hidden sm:inline">New File</span>
-          </button>
-
-          <button
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            label="New Folder"
+            icon={<FolderPlus className={stylex.props(styles.iconSm).className} />}
             onClick={onNewFolder}
-            title="New Folder"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-theme-muted hover:bg-theme-muted/80 text-theme-text border border-theme-border transition"
-          >
-            <FolderPlus className="w-4 h-4 text-theme-text-muted" />
-            <span className="hidden sm:inline">New Folder</span>
-          </button>
-
-          <button
+          />
+          <Button
+            variant="primary"
+            size="sm"
+            label="Upload"
+            icon={<Upload className={stylex.props(styles.iconSm).className} />}
             onClick={() => fileInputRef.current?.click()}
-            title="Upload Files"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-theme-accent hover:opacity-90 text-white transition shadow-sm"
-          >
-            <Upload className="w-4 h-4" />
-            <span className="hidden sm:inline">Upload</span>
-          </button>
+          />
           <input
             ref={fileInputRef}
             type="file"
             multiple
-            className="hidden"
+            className={stylex.props(styles.hiddenInput).className}
             onChange={handleFileChange}
           />
 
-          <div className="h-4 w-px bg-theme-border mx-1 hidden sm:block" />
+          <Divider orientation="vertical" xstyle={styles.divider} />
 
-          {/* Shares Trigger */}
-          <button
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label="Public Share Links"
+            tooltip="Public Share Links"
+            icon={<Share2 className={stylex.props(styles.iconSm).className} />}
             onClick={onOpenShares}
-            title="Public Share Links"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
-          >
-            <Share2 className="w-4 h-4" />
-            <span className="hidden lg:inline">Shares</span>
-          </button>
-
-          {/* Settings Trigger */}
-          <button
+          />
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label="Settings & Admin"
+            tooltip="Settings & Admin"
+            icon={<Settings className={stylex.props(styles.iconSm).className} />}
             onClick={onOpenSettings}
-            title="Settings & Admin"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
-          >
-            <Settings className="w-4 h-4" />
-            <span className="hidden md:inline">Settings</span>
-          </button>
+          />
 
           {username && username !== 'public' && (
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-theme-surface border border-theme-border rounded-lg text-xs font-mono text-theme-text">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>{username}</span>
-            </div>
+            <HStack gap={1.5} align="center">
+              <StatusDot variant="success" label={`Signed in as ${username}`} />
+              <Text type="code" color="secondary">
+                {username}
+              </Text>
+            </HStack>
           )}
 
           {showLogout && (
-            <button
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Sign Out"
+              tooltip="Sign Out"
+              icon={<LogOut className={stylex.props(styles.iconSm).className} />}
               onClick={onLogout}
-              title="Sign Out"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-rose-400 hover:bg-theme-muted transition"
-            >
-              <LogOut className="w-4 h-4" />
-              <span className="hidden md:inline">Logout</span>
-            </button>
+            />
           )}
-        </div>
-      </div>
-    </header>
+        </HStack>
+      }
+    />
   );
-}
+});

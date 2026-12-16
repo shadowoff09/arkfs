@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import stylex from '@stylexjs/unplugin';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [stylex.vite(), react()],
   server: {
     proxy: {
       '/api': {
@@ -18,6 +19,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
+          astryx: ['@astryxdesign/core'],
           monaco: ['monaco-editor', '@monaco-editor/react'],
           vendor: ['react', 'react-dom', 'lucide-react'],
         },

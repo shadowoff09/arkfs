@@ -1,14 +1,40 @@
 import { useState, useEffect, useRef } from 'react';
+import * as stylex from '@stylexjs/stylex';
 import {
-  X,
+  Dialog,
+  DialogHeader,
+  Layout,
+  LayoutHeader,
+  LayoutContent,
+  TabList,
+  Tab,
+  Card,
+  SelectableCard,
+  Grid,
+  HStack,
+  VStack,
+  Text,
+  Heading,
+  Button,
+  IconButton,
+  TextInput,
+  InputGroup,
+  TextArea,
+  Banner,
+  Badge,
+  Link,
+  MetadataList,
+  MetadataListItem,
+  NavIcon,
+  Theme,
+} from '@astryxdesign/core';
+import { colorVars, radiusVars, spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
+import {
   Sliders,
   Palette,
   Shield,
   Key,
   Upload,
-  Check,
-  AlertCircle,
-  Loader2,
   Trash2,
   ExternalLink,
   Eye,
@@ -25,6 +51,7 @@ import {
   parseVSCodeThemeJson,
   saveCustomThemes,
   getCustomThemes,
+  getAstryxTheme,
 } from '../utils/theme';
 
 interface SettingsModalProps {
@@ -38,6 +65,82 @@ interface SettingsModalProps {
 }
 
 type TabType = 'appearance' | 'oidc' | 'security' | 'about';
+
+const styles = stylex.create({
+  hiddenInput: {
+    display: 'none',
+  },
+  iconSm: {
+    width: 16,
+    height: 16,
+  },
+  iconXs: {
+    width: 14,
+    height: 14,
+  },
+  swatchBg: {
+    width: spacingVars['--spacing-4'],
+    height: spacingVars['--spacing-4'],
+    borderRadius: radiusVars['--radius-full'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-background-body'],
+  },
+  swatchSurface: {
+    width: spacingVars['--spacing-4'],
+    height: spacingVars['--spacing-4'],
+    borderRadius: radiusVars['--radius-full'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-background-surface'],
+  },
+  swatchAccent: {
+    width: spacingVars['--spacing-4'],
+    height: spacingVars['--spacing-4'],
+    borderRadius: radiusVars['--radius-full'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-accent'],
+  },
+  swatchText: {
+    width: spacingVars['--spacing-4'],
+    height: spacingVars['--spacing-4'],
+    borderRadius: radiusVars['--radius-full'],
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    backgroundColor: colorVars['--color-text-primary'],
+  },
+});
+
+const LAYOUT_OPTIONS: Array<{
+  value: ExplorerLayout;
+  label: string;
+  description: string;
+  icon: React.ReactNode;
+}> = [
+  {
+    value: 'table',
+    label: 'Table List',
+    description: 'Columns with details',
+    icon: <LayoutList className={stylex.props(styles.iconSm).className} />,
+  },
+  {
+    value: 'grid',
+    label: 'Grid Cards',
+    description: 'Visual icon tiles',
+    icon: <LayoutGrid className={stylex.props(styles.iconSm).className} />,
+  },
+  {
+    value: 'compact',
+    label: 'Compact List',
+    description: 'High-density items',
+    icon: <ListFilter className={stylex.props(styles.iconSm).className} />,
+  },
+];
 
 export function SettingsModal({
   isOpen,
@@ -55,21 +158,18 @@ export function SettingsModal({
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Admin settings states
   const [adminSettings, setAdminSettings] = useState<AdminSettings | null>(null);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
   const [savingOidc, setSavingOidc] = useState(false);
   const [oidcError, setOidcError] = useState<string | null>(null);
   const [oidcSuccess, setOidcSuccess] = useState<string | null>(null);
 
-  // OIDC form
   const [issuerUrl, setIssuerUrl] = useState('');
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [redirectUrl, setRedirectUrl] = useState('');
   const [showSecret, setShowSecret] = useState(false);
 
-  // Password form
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -95,8 +195,7 @@ export function SettingsModal({
         setIssuerUrl(data.oidc_issuer_url || '');
         setClientId(data.oidc_client_id || '');
         setRedirectUrl(
-          data.oidc_redirect_url ||
-            `${window.location.origin}/api/auth/oidc/callback`
+          data.oidc_redirect_url || `${window.location.origin}/api/auth/oidc/callback`
         );
       }
     } catch {
@@ -105,8 +204,6 @@ export function SettingsModal({
       setLoadingAdmin(false);
     }
   };
-
-  if (!isOpen) return null;
 
   const handleSelectTheme = (themeId: string) => {
     applyTheme(themeId);
@@ -210,9 +307,7 @@ export function SettingsModal({
       const res = await fetch('/api/admin/password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          new_password: newPassword,
-        }),
+        body: JSON.stringify({ new_password: newPassword }),
       });
 
       if (!res.ok) {
@@ -233,499 +328,386 @@ export function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
-      <div className="bg-theme-surface border border-theme-border rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-theme-border flex items-center justify-between bg-theme-surface">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-theme-accent/15 text-theme-accent rounded-lg border border-theme-accent/30">
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-theme-text">Settings & Administration</h2>
-              <p className="text-xs text-theme-text-muted">
-                Configure layout, visual themes, and security settings
-              </p>
-            </div>
-          </div>
+    <Dialog
+      isOpen={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      width="min(92vw, 880px)"
+      maxHeight="90vh"
+      padding={0}
+      purpose="info"
+    >
+      <Layout height="auto">
+        <LayoutHeader hasDivider>
+          <VStack gap={0}>
+            <DialogHeader
+              title={
+                <HStack gap={2} align="center">
+                  <NavIcon icon={<Sliders className={stylex.props(styles.iconSm).className} />} />
+                  <Text type="large">Settings & Administration</Text>
+                </HStack>
+              }
+              subtitle="Configure layout, visual themes, and security settings"
+              onOpenChange={(open) => {
+                if (!open) onClose();
+              }}
+            />
 
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+            <TabList
+              value={activeTab}
+              onChange={(val) => setActiveTab(val as TabType)}
+              role="tablist"
+              edge="bleed"
+            >
+              <Tab
+                value="appearance"
+                label="Appearance & Theming"
+                panelId="settings-panel-appearance"
+                icon={<Palette className={stylex.props(styles.iconSm).className} />}
+              />
+              {isAdmin && (
+                <Tab
+                  value="oidc"
+                  label="SSO & OIDC Config"
+                  panelId="settings-panel-oidc"
+                  icon={<Shield className={stylex.props(styles.iconSm).className} />}
+                />
+              )}
+              {isAdmin && (
+                <Tab
+                  value="security"
+                  label="Admin Password"
+                  panelId="settings-panel-security"
+                  icon={<Key className={stylex.props(styles.iconSm).className} />}
+                />
+              )}
+              <Tab
+                value="about"
+                label="About ArkFS"
+                panelId="settings-panel-about"
+                icon={<FileCode className={stylex.props(styles.iconSm).className} />}
+              />
+            </TabList>
+          </VStack>
+        </LayoutHeader>
 
-        {/* Tabs Bar */}
-        <div className="flex border-b border-theme-border bg-theme-surface/50 px-5 gap-2 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('appearance')}
-            className={`flex items-center gap-2 py-3 px-3 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-              activeTab === 'appearance'
-                ? 'border-theme-accent text-theme-accent'
-                : 'border-transparent text-theme-text-muted hover:text-theme-text'
-            }`}
-          >
-            <Palette className="w-4 h-4" />
-            <span>Appearance & Theming</span>
-          </button>
-
-          {isAdmin && (
-            <>
-              <button
-                onClick={() => setActiveTab('oidc')}
-                className={`flex items-center gap-2 py-3 px-3 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-                  activeTab === 'oidc'
-                    ? 'border-theme-accent text-theme-accent'
-                    : 'border-transparent text-theme-text-muted hover:text-theme-text'
-                }`}
-              >
-                <Shield className="w-4 h-4" />
-                <span>SSO & OIDC Config</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab('security')}
-                className={`flex items-center gap-2 py-3 px-3 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-                  activeTab === 'security'
-                    ? 'border-theme-accent text-theme-accent'
-                    : 'border-transparent text-theme-text-muted hover:text-theme-text'
-                }`}
-              >
-                <Key className="w-4 h-4" />
-                <span>Admin Password</span>
-              </button>
-            </>
-          )}
-
-          <button
-            onClick={() => setActiveTab('about')}
-            className={`flex items-center gap-2 py-3 px-3 text-xs font-medium border-b-2 transition whitespace-nowrap ${
-              activeTab === 'about'
-                ? 'border-theme-accent text-theme-accent'
-                : 'border-transparent text-theme-text-muted hover:text-theme-text'
-            }`}
-          >
-            <FileCode className="w-4 h-4" />
-            <span>About ArkFS</span>
-          </button>
-        </div>
-
-        {/* Tab Content */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-          {/* TAB 1: APPEARANCE */}
+        <LayoutContent padding={6}>
           {activeTab === 'appearance' && (
-            <div className="space-y-6">
-              {/* Explorer Layout Picker */}
-              <div>
-                <label className="text-xs font-semibold uppercase tracking-wider text-theme-text-muted block mb-3">
-                  Default File Explorer Layout
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div
-                    onClick={() => onChangeLayout('table')}
-                    className={`cursor-pointer p-4 rounded-xl border transition flex items-center gap-3 ${
-                      currentLayout === 'table'
-                        ? 'border-theme-accent bg-theme-accent/10 ring-1 ring-theme-accent'
-                        : 'border-theme-border bg-theme-surface hover:bg-theme-muted/40'
-                    }`}
-                  >
-                    <div className="p-2 rounded-lg bg-theme-muted text-theme-accent">
-                      <LayoutList className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-theme-text">Table List</div>
-                      <div className="text-xs text-theme-text-muted">Columns with details</div>
-                    </div>
-                  </div>
+            <VStack gap={6} id="settings-panel-appearance">
+              <VStack gap={3}>
+                <Heading level={4}>Default File Explorer Layout</Heading>
+                <Grid columns={{ minWidth: 180 }} gap={3}>
+                  {LAYOUT_OPTIONS.map((opt) => (
+                    <SelectableCard
+                      key={opt.value}
+                      label={opt.label}
+                      isSelected={currentLayout === opt.value}
+                      onChange={() => onChangeLayout(opt.value)}
+                      padding={4}
+                    >
+                      <HStack gap={3} align="center">
+                        <NavIcon icon={opt.icon} />
+                        <VStack gap={0.5}>
+                          <Text type="label">{opt.label}</Text>
+                          <Text type="supporting">{opt.description}</Text>
+                        </VStack>
+                      </HStack>
+                    </SelectableCard>
+                  ))}
+                </Grid>
+              </VStack>
 
-                  <div
-                    onClick={() => onChangeLayout('grid')}
-                    className={`cursor-pointer p-4 rounded-xl border transition flex items-center gap-3 ${
-                      currentLayout === 'grid'
-                        ? 'border-theme-accent bg-theme-accent/10 ring-1 ring-theme-accent'
-                        : 'border-theme-border bg-theme-surface hover:bg-theme-muted/40'
-                    }`}
-                  >
-                    <div className="p-2 rounded-lg bg-theme-muted text-theme-accent">
-                      <LayoutGrid className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-theme-text">Grid Cards</div>
-                      <div className="text-xs text-theme-text-muted">Visual icon tiles</div>
-                    </div>
-                  </div>
-
-                  <div
-                    onClick={() => onChangeLayout('compact')}
-                    className={`cursor-pointer p-4 rounded-xl border transition flex items-center gap-3 ${
-                      currentLayout === 'compact'
-                        ? 'border-theme-accent bg-theme-accent/10 ring-1 ring-theme-accent'
-                        : 'border-theme-border bg-theme-surface hover:bg-theme-muted/40'
-                    }`}
-                  >
-                    <div className="p-2 rounded-lg bg-theme-muted text-theme-accent">
-                      <ListFilter className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-medium text-theme-text">Compact List</div>
-                      <div className="text-xs text-theme-text-muted">High-density items</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Theme Selector */}
-              <div>
-                <label className="text-xs font-semibold uppercase tracking-wider text-theme-text-muted block mb-3">
-                  Active Theme
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              <VStack gap={3}>
+                <Heading level={4}>Active Theme</Heading>
+                <Grid columns={{ minWidth: 200 }} gap={3}>
                   {themes.map((theme) => {
                     const isSelected = activeThemeId === theme.id;
                     const isCustom = theme.id.startsWith('vscode-');
 
                     return (
-                      <div
+                      <SelectableCard
                         key={theme.id}
-                        onClick={() => handleSelectTheme(theme.id)}
-                        className={`group relative p-3 rounded-xl border transition cursor-pointer flex flex-col justify-between ${
-                          isSelected
-                            ? 'border-theme-accent bg-theme-accent/10 ring-1 ring-theme-accent'
-                            : 'border-theme-border bg-theme-surface hover:bg-theme-muted/40'
-                        }`}
+                        label={theme.name}
+                        isSelected={isSelected}
+                        onChange={() => handleSelectTheme(theme.id)}
+                        padding={3}
                       >
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="text-xs font-semibold text-theme-text truncate pr-2">
-                            {theme.name}
-                          </span>
-                          {isSelected && <Check className="w-4 h-4 text-theme-accent shrink-0" />}
-                        </div>
+                        <VStack gap={2}>
+                          <HStack justify="between" align="center" gap={2}>
+                            <Text type="label" maxLines={1}>
+                              {theme.name}
+                            </Text>
+                            <Badge label={theme.type.toUpperCase()} variant="neutral" />
+                          </HStack>
 
-                        {/* Color swatches */}
-                        <div className="flex items-center gap-1.5 py-1">
-                          <span
-                            className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                            style={{ backgroundColor: theme.appColors.bgApp }}
-                            title="Background"
-                          />
-                          <span
-                            className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                            style={{ backgroundColor: theme.appColors.bgSurface }}
-                            title="Surface"
-                          />
-                          <span
-                            className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                            style={{ backgroundColor: theme.appColors.accent }}
-                            title="Accent"
-                          />
-                          <span
-                            className="w-4 h-4 rounded-full border border-black/20 shadow-sm"
-                            style={{ backgroundColor: theme.appColors.textMain }}
-                            title="Text"
-                          />
-                        </div>
+                          <HStack justify="between" align="center">
+                            <Theme theme={getAstryxTheme(theme)} mode={theme.type}>
+                              <HStack gap={1.5} align="center">
+                                <Card
+                                  xstyle={styles.swatchBg}
+                                  padding={0}
+                                  aria-label="Background color"
+                                >
+                                  {null}
+                                </Card>
+                                <Card
+                                  xstyle={styles.swatchSurface}
+                                  padding={0}
+                                  aria-label="Surface color"
+                                >
+                                  {null}
+                                </Card>
+                                <Card
+                                  xstyle={styles.swatchAccent}
+                                  padding={0}
+                                  aria-label="Accent color"
+                                >
+                                  {null}
+                                </Card>
+                                <Card
+                                  xstyle={styles.swatchText}
+                                  padding={0}
+                                  aria-label="Text color"
+                                >
+                                  {null}
+                                </Card>
+                              </HStack>
+                            </Theme>
 
-                        <div className="flex items-center justify-between mt-2 pt-2 border-t border-theme-border/40 text-[10px] text-theme-text-muted uppercase">
-                          <span>{theme.type}</span>
-                          {isCustom && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteCustomTheme(theme.id);
-                              }}
-                              title="Delete imported theme"
-                              className="text-theme-text-muted hover:text-rose-400 p-0.5 transition"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                            {isCustom && (
+                              <IconButton
+                                size="sm"
+                                variant="ghost"
+                                label={`Delete ${theme.name}`}
+                                tooltip="Delete imported theme"
+                                icon={<Trash2 className={stylex.props(styles.iconXs).className} />}
+                                onClick={() => handleDeleteCustomTheme(theme.id)}
+                              />
+                            )}
+                          </HStack>
+                        </VStack>
+                      </SelectableCard>
                     );
                   })}
-                </div>
-              </div>
+                </Grid>
+              </VStack>
 
-              {/* VSCode Theme Importer */}
-              <div className="border border-theme-border rounded-xl p-4 bg-theme-surface/50">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <FileCode className="w-4 h-4 text-theme-accent" />
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-theme-text">
-                      Import VSCode JSON Theme
-                    </h4>
-                  </div>
+              <Card padding={4}>
+                <VStack gap={3}>
+                  <HStack justify="between" align="center" gap={2}>
+                    <HStack gap={2} align="center">
+                      <FileCode className={stylex.props(styles.iconSm).className} />
+                      <Heading level={4}>Import VSCode JSON Theme</Heading>
+                    </HStack>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      label="Upload JSON File"
+                      icon={<Upload className={stylex.props(styles.iconXs).className} />}
+                      onClick={() => fileInputRef.current?.click()}
+                    />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".json"
+                      className={stylex.props(styles.hiddenInput).className}
+                      onChange={handleFileUpload}
+                    />
+                  </HStack>
 
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-theme-muted hover:bg-theme-muted/80 text-theme-text border border-theme-border transition"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Upload JSON File</span>
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".json"
-                    className="hidden"
-                    onChange={handleFileUpload}
+                  <Text type="supporting">
+                    Paste any VSCode color theme JSON file below to instantly generate matching ArkFS
+                    UI colors and Monaco editor syntax tokens.
+                  </Text>
+
+                  <TextArea
+                    label="VSCode Theme JSON"
+                    isLabelHidden
+                    value={importJson}
+                    onChange={setImportJson}
+                    rows={4}
+                    placeholder={`{\n  "name": "My VSCode Theme",\n  "type": "dark",\n  "colors": {\n    "editor.background": "#1e1e1e",\n    "editor.foreground": "#d4d4d4"\n  }\n}`}
                   />
-                </div>
 
-                <p className="text-xs text-theme-text-muted mb-3">
-                  Paste any VSCode color theme JSON file below to instantly generate matching ArkFS
-                  UI colors and Monaco editor syntax tokens.
-                </p>
+                  {importError && <Banner status="error" title={importError} />}
+                  {importSuccess && <Banner status="success" title={importSuccess} />}
 
-                <textarea
-                  value={importJson}
-                  onChange={(e) => setImportJson(e.target.value)}
-                  placeholder={`{\n  "name": "My VSCode Theme",\n  "type": "dark",\n  "colors": {\n    "editor.background": "#1e1e1e",\n    "editor.foreground": "#d4d4d4"\n  }\n}`}
-                  rows={4}
-                  className="w-full bg-theme-app border border-theme-border rounded-lg p-2.5 text-xs font-mono text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-accent"
-                />
-
-                {importError && (
-                  <div className="mt-2 text-xs text-rose-400 flex items-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    <span>{importError}</span>
-                  </div>
-                )}
-
-                {importSuccess && (
-                  <div className="mt-2 text-xs text-emerald-400 flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{importSuccess}</span>
-                  </div>
-                )}
-
-                <div className="mt-3 flex justify-end">
-                  <button
-                    disabled={!importJson.trim()}
-                    onClick={() => handleImportJson(importJson)}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-theme-accent hover:opacity-90 text-white transition disabled:opacity-50"
-                  >
-                    Parse & Apply Theme
-                  </button>
-                </div>
-              </div>
-            </div>
+                  <HStack justify="end">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      label="Parse & Apply Theme"
+                      isDisabled={!importJson.trim()}
+                      onClick={() => handleImportJson(importJson)}
+                    />
+                  </HStack>
+                </VStack>
+              </Card>
+            </VStack>
           )}
 
-          {/* TAB 2: OIDC & SSO */}
           {activeTab === 'oidc' && isAdmin && (
-            <form onSubmit={handleSaveOidc} className="space-y-5">
-              <div className="p-3.5 bg-theme-accent/10 border border-theme-accent/20 rounded-xl text-xs text-theme-text">
-                <span className="font-semibold text-theme-accent">Single Sign-On (OIDC):</span>{' '}
-                Configure OpenID Connect credentials for Okta, Keycloak, Authentik, Google, or
-                Azure AD. Discovery is performed automatically against the Issuer URL.
-              </div>
+            <form onSubmit={handleSaveOidc} id="settings-panel-oidc">
+              <VStack gap={4}>
+                <Banner
+                  status="info"
+                  title="Single Sign-On (OIDC)"
+                  description="Configure OpenID Connect credentials for Okta, Keycloak, Authentik, Google, or Azure AD. Discovery is performed automatically against the Issuer URL."
+                />
 
-              <div>
-                <label className="text-xs font-medium text-theme-text block mb-1.5">
-                  OIDC Issuer URL <span className="text-rose-400">*</span>
-                </label>
-                <input
+                <TextInput
                   type="url"
-                  required
+                  label="OIDC Issuer URL"
+                  description="Must serve /.well-known/openid-configuration"
                   placeholder="https://auth.example.com/realms/master"
                   value={issuerUrl}
-                  onChange={(e) => setIssuerUrl(e.target.value)}
-                  className="w-full bg-theme-app border border-theme-border rounded-lg px-3 py-2 text-xs text-theme-text font-mono focus:outline-none focus:ring-1 focus:ring-theme-accent"
+                  onChange={setIssuerUrl}
+                  isRequired
                 />
-                <span className="text-[11px] text-theme-text-muted mt-1 block">
-                  Must serve <code>/.well-known/openid-configuration</code>
-                </span>
-              </div>
 
-              <div>
-                <label className="text-xs font-medium text-theme-text block mb-1.5">
-                  Client ID <span className="text-rose-400">*</span>
-                </label>
-                <input
+                <TextInput
                   type="text"
-                  required
+                  label="Client ID"
                   placeholder="arkfs-client"
                   value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
-                  className="w-full bg-theme-app border border-theme-border rounded-lg px-3 py-2 text-xs text-theme-text font-mono focus:outline-none focus:ring-1 focus:ring-theme-accent"
+                  onChange={setClientId}
+                  isRequired
                 />
-              </div>
 
-              <div>
-                <label className="text-xs font-medium text-theme-text block mb-1.5">
-                  Client Secret
-                </label>
-                <div className="relative">
-                  <input
+                <InputGroup label="Client Secret">
+                  <TextInput
                     type={showSecret ? 'text' : 'password'}
+                    label="Client Secret"
+                    isLabelHidden
                     placeholder={
                       adminSettings?.oidc_configured
-                        ? '•••••••••••••••• (Leave blank to keep existing)'
+                        ? 'Leave blank to keep existing secret'
                         : 'Enter OIDC client secret'
                     }
                     value={clientSecret}
-                    onChange={(e) => setClientSecret(e.target.value)}
-                    className="w-full bg-theme-app border border-theme-border rounded-lg pl-3 pr-9 py-2 text-xs text-theme-text font-mono focus:outline-none focus:ring-1 focus:ring-theme-accent"
+                    onChange={setClientSecret}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowSecret(!showSecret)}
-                    className="absolute right-2.5 top-2.5 text-theme-text-muted hover:text-theme-text"
-                  >
-                    {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              </div>
+                  <IconButton
+                    size="sm"
+                    variant="secondary"
+                    label={showSecret ? 'Hide secret' : 'Show secret'}
+                    icon={
+                      showSecret ? (
+                        <EyeOff className={stylex.props(styles.iconXs).className} />
+                      ) : (
+                        <Eye className={stylex.props(styles.iconXs).className} />
+                      )
+                    }
+                    onClick={() => setShowSecret((prev) => !prev)}
+                  />
+                </InputGroup>
 
-              <div>
-                <label className="text-xs font-medium text-theme-text block mb-1.5">
-                  Redirect Callback URL
-                </label>
-                <input
+                <TextInput
                   type="url"
+                  label="Redirect Callback URL"
                   placeholder={`${window.location.origin}/api/auth/oidc/callback`}
                   value={redirectUrl}
-                  onChange={(e) => setRedirectUrl(e.target.value)}
-                  className="w-full bg-theme-app border border-theme-border rounded-lg px-3 py-2 text-xs text-theme-text font-mono focus:outline-none focus:ring-1 focus:ring-theme-accent"
+                  onChange={setRedirectUrl}
                 />
-              </div>
 
-              {oidcError && (
-                <div className="text-xs text-rose-400 flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{oidcError}</span>
-                </div>
-              )}
+                {oidcError && <Banner status="error" title={oidcError} />}
+                {oidcSuccess && <Banner status="success" title={oidcSuccess} />}
 
-              {oidcSuccess && (
-                <div className="text-xs text-emerald-400 flex items-center gap-1.5">
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span>{oidcSuccess}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="submit"
-                  disabled={savingOidc || loadingAdmin}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-theme-accent hover:opacity-90 text-white transition disabled:opacity-50"
-                >
-                  {savingOidc && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Save & Test OIDC Discovery</span>
-                </button>
-              </div>
+                <HStack justify="end">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    label="Save & Test OIDC Discovery"
+                    isLoading={savingOidc || loadingAdmin}
+                  />
+                </HStack>
+              </VStack>
             </form>
           )}
 
-          {/* TAB 3: ADMIN PASSWORD */}
           {activeTab === 'security' && isAdmin && (
-            <form onSubmit={handleSavePassword} className="space-y-5">
-              <div className="p-3.5 bg-theme-surface border border-theme-border rounded-xl text-xs text-theme-text">
-                <span className="font-semibold">Local Password Protection:</span> You can update the
-                administrator password or leave it empty to disable password requirements when OIDC
-                is enabled or when running on private networks.
-              </div>
+            <form onSubmit={handleSavePassword} id="settings-panel-security">
+              <VStack gap={4}>
+                <Banner
+                  status="info"
+                  title="Local Password Protection"
+                  description="Update the administrator password or leave it empty to disable password requirements when OIDC is enabled or on private networks."
+                />
 
-              <div>
-                <label className="text-xs font-medium text-theme-text block mb-1.5">
-                  New Admin Password
-                </label>
-                <input
+                <TextInput
                   type="password"
+                  label="New Admin Password"
                   placeholder="Enter new password (or blank to disable)"
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full bg-theme-app border border-theme-border rounded-lg px-3 py-2 text-xs text-theme-text font-mono focus:outline-none focus:ring-1 focus:ring-theme-accent"
+                  onChange={setNewPassword}
                 />
-              </div>
 
-              <div>
-                <label className="text-xs font-medium text-theme-text block mb-1.5">
-                  Confirm Password
-                </label>
-                <input
+                <TextInput
                   type="password"
+                  label="Confirm Password"
                   placeholder="Confirm new password"
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full bg-theme-app border border-theme-border rounded-lg px-3 py-2 text-xs text-theme-text font-mono focus:outline-none focus:ring-1 focus:ring-theme-accent"
+                  onChange={setConfirmPassword}
                 />
-              </div>
 
-              {passwordError && (
-                <div className="text-xs text-rose-400 flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{passwordError}</span>
-                </div>
-              )}
+                {passwordError && <Banner status="error" title={passwordError} />}
+                {passwordSuccess && <Banner status="success" title={passwordSuccess} />}
 
-              {passwordSuccess && (
-                <div className="text-xs text-emerald-400 flex items-center gap-1.5">
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span>{passwordSuccess}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="submit"
-                  disabled={savingPassword}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium bg-theme-accent hover:opacity-90 text-white transition disabled:opacity-50"
-                >
-                  {savingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Save Password Changes</span>
-                </button>
-              </div>
+                <HStack justify="end">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    label="Save Password Changes"
+                    isLoading={savingPassword}
+                  />
+                </HStack>
+              </VStack>
             </form>
           )}
 
-          {/* TAB 4: ABOUT */}
           {activeTab === 'about' && (
-            <div className="space-y-4 text-xs text-theme-text">
-              <div className="border border-theme-border rounded-xl p-4 bg-theme-surface">
-                <h3 className="font-semibold text-sm mb-1 text-theme-text">ArkFS</h3>
-                <p className="text-theme-text-muted mb-3">
-                  Lightweight, single-binary personal file browser and editor with zero external
-                  runtime dependencies.
-                </p>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <span className="text-theme-text-muted">Version: </span>
-                    <span className="font-mono text-theme-text">v0.3.0</span>
-                  </div>
-                  <div>
-                    <span className="text-theme-text-muted">Backend: </span>
-                    <span className="font-mono text-theme-text">Rust (Axum + Tokio)</span>
-                  </div>
-                  <div>
-                    <span className="text-theme-text-muted">Frontend: </span>
-                    <span className="font-mono text-theme-text">React 18 + Vite + Monaco</span>
-                  </div>
-                  <div>
-                    <span className="text-theme-text-muted">License: </span>
-                    <span className="font-mono text-theme-text">MIT</span>
-                  </div>
-                </div>
-              </div>
+            <VStack gap={4} id="settings-panel-about">
+              <Card padding={4}>
+                <VStack gap={3}>
+                  <Heading level={3}>ArkFS</Heading>
+                  <Text type="supporting">
+                    Lightweight, single-binary personal file browser and editor with zero external
+                    runtime dependencies.
+                  </Text>
+                  <MetadataList columns={2}>
+                    <MetadataListItem label="Version">
+                      <Text type="code">v0.3.0</Text>
+                    </MetadataListItem>
+                    <MetadataListItem label="Backend">
+                      <Text type="code">Rust (Axum + Tokio)</Text>
+                    </MetadataListItem>
+                    <MetadataListItem label="Frontend">
+                      <Text type="code">React 19 + Astryx + Monaco</Text>
+                    </MetadataListItem>
+                    <MetadataListItem label="License">
+                      <Text type="code">MIT</Text>
+                    </MetadataListItem>
+                  </MetadataList>
+                </VStack>
+              </Card>
 
-              <div className="flex items-center gap-2 pt-2">
-                <a
+              <HStack>
+                <Link
                   href="https://github.com/shadowoff09/arkfs"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-theme-border bg-theme-surface hover:bg-theme-muted text-theme-text transition"
                 >
-                  <span>GitHub Repository</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-theme-text-muted" />
-                </a>
-              </div>
-            </div>
+                  <HStack gap={1.5} align="center">
+                    <Text type="label">GitHub Repository</Text>
+                    <ExternalLink className={stylex.props(styles.iconXs).className} />
+                  </HStack>
+                </Link>
+              </HStack>
+            </VStack>
           )}
-        </div>
-      </div>
-    </div>
+        </LayoutContent>
+      </Layout>
+    </Dialog>
   );
 }

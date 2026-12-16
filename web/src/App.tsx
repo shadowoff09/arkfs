@@ -1,10 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import {
+  Theme,
+  LayerProvider,
+  useToast,
+  AppShell,
+  VStack,
+  HStack,
+  Center,
+  Spinner,
+  Text,
+  Dialog,
+  DialogHeader,
+  Layout,
+  LayoutHeader,
+  LayoutContent,
+  LayoutFooter,
+  TextInput,
+  Button,
+  AlertDialog,
+} from '@astryxdesign/core';
+import { spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import { Navbar } from './components/Navbar';
 import { Breadcrumbs } from './components/Breadcrumbs';
-import { FileExplorer } from './components/FileExplorer';
-import { FileEditor } from './components/FileEditor';
-import { FileUploader } from './components/FileUploader';
-import { LoginModal } from './components/LoginModal';
+import { FileTable } from './components/FileTable';
+import { FileEditorModal } from './components/FileEditorModal';
+import { UploadDropzone } from './components/UploadDropzone';
+import { LoginView } from './components/LoginView';
 import { SettingsModal } from './components/SettingsModal';
 import { MediaViewerModal, isMediaFile } from './components/MediaViewerModal';
 import { FilePropertiesModal } from './components/FilePropertiesModal';
@@ -18,16 +40,43 @@ import type {
   SystemMetrics,
   UploadTask,
 } from './types';
-import { applyTheme, getActiveThemeId } from './utils/theme';
+import { applyTheme, findTheme, getActiveThemeId, getAstryxTheme } from './utils/theme';
 
 interface PromptState {
   title: string;
   description: string;
   initialValue: string;
-  onConfirm: (value: string) => void;
+  onConfirm: (value: string) => void | Promise<void>;
 }
 
-export function App() {
+interface ConfirmState {
+  title: string;
+  description: string;
+  actionLabel: string;
+  actionVariant?: 'primary' | 'destructive';
+  onConfirm: () => Promise<void>;
+}
+
+const styles = stylex.create({
+  shellContent: {
+    width: '100%',
+    maxWidth: '80rem',
+    marginInline: 'auto',
+  },
+  loadingScreen: {
+    minHeight: '100vh',
+    padding: spacingVars['--spacing-4'],
+  },
+});
+
+function ArkFSContent({
+  activeThemeId,
+  onChangeTheme,
+}: {
+  activeThemeId: string;
+  onChangeTheme: (themeId: string) => void;
+}) {
+  const toast = useToast();
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
   const [currentPath, setCurrentPath] = useState<string>(() =>
     decodeURIComponent(window.location.hash.replace(/^#/, ''))
@@ -36,7 +85,6 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
 
-  // Modals & Panels
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [mediaViewingPath, setMediaViewingPath] = useState<string | null>(null);
   const [propertiesPath, setPropertiesPath] = useState<string | null>(null);
@@ -47,30 +95,27 @@ export function App() {
 
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [promptValue, setPromptValue] = useState('');
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmState | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
   const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const dragCounter = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadedInitialFolder = useRef(false);
 
-  // Layout preference
   const [layout, setLayout] = useState<ExplorerLayout>(() => {
     return (localStorage.getItem('arkfs_layout') as ExplorerLayout) || 'table';
   });
 
-  // Active theme
-  const [activeThemeId, setActiveThemeId] = useState<string>(() => getActiveThemeId());
-
-  useEffect(() => {
-    applyTheme(activeThemeId);
-  }, [activeThemeId]);
-
-  const handleLayoutChange = (newLayout: ExplorerLayout) => {
+  const handleLayoutChange = useCallback((newLayout: ExplorerLayout) => {
     setLayout(newLayout);
     try {
       localStorage.setItem('arkfs_layout', newLayout);
     } catch {
       // Ignore
     }
-  };
+  }, []);
 
   const fetchMetrics = useCallback(async () => {
     try {
@@ -101,8 +146,7 @@ export function App() {
       setAuthConfig(data);
 
       if (!localStorage.getItem('arkfs_active_theme') && data.default_theme) {
-        setActiveThemeId(data.default_theme);
-        applyTheme(data.default_theme);
+        onChangeTheme(data.default_theme);
       }
       if (!localStorage.getItem('arkfs_layout') && data.default_layout) {
         setLayout(data.default_layout as ExplorerLayout);
@@ -116,7 +160,7 @@ export function App() {
         is_admin: false,
       });
     }
-  }, []);
+  }, [onChangeTheme]);
 
   const loadFolder = useCallback(
     async (path: string) => {
@@ -131,19 +175,19 @@ export function App() {
           return;
         }
         if (!res.ok) {
-          alert(`Error: ${await res.text()}`);
+          toast({ body: `Error: ${await res.text()}`, type: 'error' });
           return;
         }
         const data: DirectoryListing = await res.json();
         setItems(data.items || []);
         fetchMetrics();
       } catch {
-        alert('Failed to connect to ArkFS server');
+        toast({ body: 'Failed to connect to ArkFS server', type: 'error' });
       } finally {
         setLoading(false);
       }
     },
-    [checkAuth, fetchMetrics]
+    [checkAuth, fetchMetrics, toast]
   );
 
   useEffect(() => {
@@ -151,10 +195,13 @@ export function App() {
   }, [checkAuth]);
 
   useEffect(() => {
-    if (authConfig?.authenticated) {
+    if (authConfig?.authenticated && !loadedInitialFolder.current) {
+      loadedInitialFolder.current = true;
       loadFolder(currentPath);
+    } else if (!authConfig?.authenticated) {
+      loadedInitialFolder.current = false;
     }
-  }, [authConfig?.authenticated]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [authConfig?.authenticated, currentPath, loadFolder]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -167,7 +214,6 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [currentPath, authConfig?.authenticated, loadFolder]);
 
-  // Global hotkeys (Ctrl+K / Cmd+K)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -179,35 +225,38 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const handleLogout = async () => {
+  const handleLogout = useCallback(async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
     } catch {
       // Ignore network errors on logout
     }
     window.location.reload();
-  };
+  }, []);
 
-  const openPrompt = (
-    title: string,
-    description: string,
-    initialValue: string,
-    onConfirm: (value: string) => void
-  ) => {
-    setPromptValue(initialValue);
-    setPrompt({ title, description, initialValue, onConfirm });
-  };
+  const openPrompt = useCallback(
+    (
+      title: string,
+      description: string,
+      initialValue: string,
+      onConfirm: (value: string) => void | Promise<void>
+    ) => {
+      setPromptValue(initialValue);
+      setPrompt({ title, description, initialValue, onConfirm });
+    },
+    []
+  );
 
-  const handleOpenFile = (path: string) => {
+  const handleOpenFile = useCallback((path: string) => {
     const filename = path.split('/').pop() || path;
     if (isMediaFile(filename)) {
       setMediaViewingPath(path);
     } else {
       setEditingPath(path);
     }
-  };
+  }, []);
 
-  const handleNewFile = () => {
+  const handleNewFile = useCallback(() => {
     openPrompt('Create New File', 'Enter filename (e.g., notes.txt):', '', async (val) => {
       if (!val) return;
       const target = currentPath ? `${currentPath}/${val}` : val;
@@ -220,12 +269,12 @@ export function App() {
         await loadFolder(currentPath);
         setEditingPath(target);
       } else {
-        alert(`Error creating file: ${await res.text()}`);
+        toast({ body: `Error creating file: ${await res.text()}`, type: 'error' });
       }
     });
-  };
+  }, [currentPath, loadFolder, openPrompt, toast]);
 
-  const handleNewFolder = () => {
+  const handleNewFolder = useCallback(() => {
     openPrompt('Create New Folder', 'Enter folder name:', '', async (val) => {
       if (!val) return;
       const target = currentPath ? `${currentPath}/${val}` : val;
@@ -237,144 +286,201 @@ export function App() {
       if (res.ok) {
         loadFolder(currentPath);
       } else {
-        alert(`Error creating folder: ${await res.text()}`);
+        toast({ body: `Error creating folder: ${await res.text()}`, type: 'error' });
       }
     });
-  };
+  }, [currentPath, loadFolder, openPrompt, toast]);
 
-  const handleRename = (itemPath: string, currentName: string) => {
-    openPrompt(
-      'Rename / Move',
-      `Enter new path or name for "${currentName}":`,
-      itemPath,
-      async (newPath) => {
-        if (!newPath || newPath === itemPath) return;
-        const res = await fetch('/api/rename', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ from: itemPath, to: newPath }),
-        });
-        if (res.ok) {
-          loadFolder(currentPath);
-        } else {
-          alert(`Error moving/renaming: ${await res.text()}`);
+  const handleRename = useCallback(
+    (itemPath: string, currentName: string) => {
+      openPrompt(
+        'Rename / Move',
+        `Enter new path or name for "${currentName}":`,
+        itemPath,
+        async (newPath) => {
+          if (!newPath || newPath === itemPath) return;
+          const res = await fetch('/api/rename', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ from: itemPath, to: newPath }),
+          });
+          if (res.ok) {
+            loadFolder(currentPath);
+          } else {
+            toast({ body: `Error moving/renaming: ${await res.text()}`, type: 'error' });
+          }
         }
-      }
-    );
-  };
+      );
+    },
+    [currentPath, loadFolder, openPrompt, toast]
+  );
 
-  const handleDelete = async (itemPath: string, name: string) => {
-    if (!window.confirm(`Delete "${name}"?`)) return;
-    const res = await fetch(`/api/delete?path=${encodeURIComponent(itemPath)}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) {
-      loadFolder(currentPath);
-    } else {
-      alert(`Error deleting: ${await res.text()}`);
-    }
-  };
-
-  // Batch operations
-  const handleBatchDelete = async (paths: string[]) => {
-    if (!window.confirm(`Delete ${paths.length} selected items?`)) return;
-    try {
-      const res = await fetch('/api/batch/delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paths }),
+  const handleDelete = useCallback(
+    (itemPath: string, name: string) => {
+      setConfirmDialog({
+        title: `Delete "${name}"?`,
+        description: 'This action permanently deletes the item from disk.',
+        actionLabel: 'Delete',
+        actionVariant: 'destructive',
+        onConfirm: async () => {
+          const res = await fetch(`/api/delete?path=${encodeURIComponent(itemPath)}`, {
+            method: 'DELETE',
+          });
+          if (res.ok) {
+            await loadFolder(currentPath);
+          } else {
+            toast({ body: `Error deleting: ${await res.text()}`, type: 'error' });
+          }
+        },
       });
-      if (res.ok) {
-        loadFolder(currentPath);
-      } else {
-        alert(`Error deleting batch: ${await res.text()}`);
-      }
-    } catch {
-      alert('Failed to delete selected items');
-    }
-  };
+    },
+    [currentPath, loadFolder, toast]
+  );
 
-  const handleBatchZipDownload = async (paths: string[]) => {
-    try {
-      const res = await fetch('/api/batch/zip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          paths,
-          archive_name: `download-${Date.now()}.zip`,
-        }),
+  const handleBatchDelete = useCallback(
+    (paths: string[]) => {
+      setConfirmDialog({
+        title: `Delete ${paths.length} selected items?`,
+        description: 'This action permanently deletes all selected items from disk.',
+        actionLabel: 'Delete Selected',
+        actionVariant: 'destructive',
+        onConfirm: async () => {
+          try {
+            const res = await fetch('/api/batch/delete', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths }),
+            });
+            if (res.ok) {
+              await loadFolder(currentPath);
+            } else {
+              toast({ body: `Error deleting batch: ${await res.text()}`, type: 'error' });
+            }
+          } catch {
+            toast({ body: 'Failed to delete selected items', type: 'error' });
+          }
+        },
       });
-      if (!res.ok) throw new Error(await res.text());
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `download-${Date.now()}.zip`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (e) {
-      alert(`Download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
-    }
-  };
+    },
+    [currentPath, loadFolder, toast]
+  );
 
-  const handleCompressToServer = (paths: string[]) => {
-    openPrompt('Compress to Archive', 'Enter archive name (e.g., backup.zip):', 'archive.zip', async (name) => {
-      if (!name) return;
+  const handleBatchZipDownload = useCallback(
+    async (paths: string[]) => {
       try {
-        const res = await fetch('/api/archive/compress', {
+        const res = await fetch('/api/batch/zip', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ paths, archive_name: name }),
+          body: JSON.stringify({
+            paths,
+            archive_name: `download-${Date.now()}.zip`,
+          }),
         });
-        if (res.ok) {
-          loadFolder(currentPath);
-        } else {
-          alert(`Compression failed: ${await res.text()}`);
-        }
-      } catch {
-        alert('Network error while compressing');
+        if (!res.ok) throw new Error(await res.text());
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `download-${Date.now()}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      } catch (e) {
+        toast({
+          body: `Download failed: ${e instanceof Error ? e.message : 'Unknown error'}`,
+          type: 'error',
+        });
       }
-    });
-  };
+    },
+    [toast]
+  );
 
-  const handleExtractArchive = async (archivePath: string) => {
-    if (!window.confirm(`Extract "${archivePath.split('/').pop()}" here?`)) return;
-    try {
-      const res = await fetch('/api/archive/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: archivePath }),
+  const handleCompressToServer = useCallback(
+    (paths: string[]) => {
+      openPrompt(
+        'Compress to Archive',
+        'Enter archive name (e.g., backup.zip):',
+        'archive.zip',
+        async (name) => {
+          if (!name) return;
+          try {
+            const res = await fetch('/api/archive/compress', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths, archive_name: name }),
+            });
+            if (res.ok) {
+              loadFolder(currentPath);
+              toast({ body: `Created archive ${name}` });
+            } else {
+              toast({ body: `Compression failed: ${await res.text()}`, type: 'error' });
+            }
+          } catch {
+            toast({ body: 'Network error while compressing', type: 'error' });
+          }
+        }
+      );
+    },
+    [currentPath, loadFolder, openPrompt, toast]
+  );
+
+  const handleExtractArchive = useCallback(
+    (archivePath: string) => {
+      const archiveName = archivePath.split('/').pop() || archivePath;
+      setConfirmDialog({
+        title: `Extract "${archiveName}"?`,
+        description: 'Files will be extracted into the current directory.',
+        actionLabel: 'Extract Here',
+        actionVariant: 'primary',
+        onConfirm: async () => {
+          try {
+            const res = await fetch('/api/archive/extract', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ path: archivePath }),
+            });
+            if (res.ok) {
+              await loadFolder(currentPath);
+              toast({ body: `Extracted ${archiveName}` });
+            } else {
+              toast({ body: `Extraction failed: ${await res.text()}`, type: 'error' });
+            }
+          } catch {
+            toast({ body: 'Network error while extracting archive', type: 'error' });
+          }
+        },
       });
-      if (res.ok) {
-        loadFolder(currentPath);
-      } else {
-        alert(`Extraction failed: ${await res.text()}`);
-      }
-    } catch {
-      alert('Network error while extracting archive');
-    }
-  };
+    },
+    [currentPath, loadFolder, toast]
+  );
 
-  const handleBatchMove = (paths: string[]) => {
-    openPrompt('Move Items', 'Enter destination directory (e.g. documents/subfolder):', currentPath, async (dest) => {
-      try {
-        const res = await fetch('/api/batch/move', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ paths, destination: dest }),
-        });
-        if (res.ok) {
-          loadFolder(currentPath);
-        } else {
-          alert(`Move failed: ${await res.text()}`);
+  const handleBatchMove = useCallback(
+    (paths: string[]) => {
+      openPrompt(
+        'Move Items',
+        'Enter destination directory (e.g. documents/subfolder):',
+        currentPath,
+        async (dest) => {
+          try {
+            const res = await fetch('/api/batch/move', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ paths, destination: dest }),
+            });
+            if (res.ok) {
+              loadFolder(currentPath);
+            } else {
+              toast({ body: `Move failed: ${await res.text()}`, type: 'error' });
+            }
+          } catch {
+            toast({ body: 'Failed to move items', type: 'error' });
+          }
         }
-      } catch {
-        alert('Failed to move items');
-      }
-    });
-  };
+      );
+    },
+    [currentPath, loadFolder, openPrompt, toast]
+  );
 
   const uploadFiles = useCallback(
     (fileList: FileList) => {
@@ -438,7 +544,6 @@ export function App() {
     [currentPath, loadFolder]
   );
 
-  // Global drag-and-drop listeners
   useEffect(() => {
     if (!authConfig?.authenticated) return;
 
@@ -485,68 +590,80 @@ export function App() {
 
   if (!authConfig) {
     return (
-      <div className="min-h-screen bg-theme-app flex items-center justify-center text-theme-text-muted text-sm">
-        Loading ArkFS...
-      </div>
+      <Center xstyle={styles.loadingScreen}>
+        <HStack gap={2} align="center">
+          <Spinner size="sm" />
+          <Text type="supporting">Loading ArkFS...</Text>
+        </HStack>
+      </Center>
     );
   }
 
   if (!authConfig.authenticated) {
-    return <LoginModal config={authConfig} onSuccess={checkAuth} />;
+    return <LoginView config={authConfig} onSuccess={checkAuth} />;
   }
 
   const showLogout = authConfig.oidc_enabled || authConfig.password_enabled;
 
   return (
-    <div className="min-h-screen bg-theme-app flex flex-col text-theme-text">
-      <Navbar
-        username={authConfig.username}
-        onNewFile={handleNewFile}
-        onNewFolder={handleNewFolder}
-        onUploadFiles={uploadFiles}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenSearch={() => setCommandPaletteOpen(true)}
-        onOpenShares={() => {
-          setShareModalPath(null);
-          setShareModalOpen(true);
-        }}
-        onLogout={handleLogout}
-        showLogout={showLogout}
-      />
+    <>
+      <AppShell
+        height="fill"
+        variant="wash"
+        mobileNav={false}
+        contentPadding={4}
+        topNav={
+          <Navbar
+            username={authConfig.username}
+            fileInputRef={fileInputRef}
+            onNewFile={handleNewFile}
+            onNewFolder={handleNewFolder}
+            onUploadFiles={uploadFiles}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSearch={() => setCommandPaletteOpen(true)}
+            onOpenShares={() => {
+              setShareModalPath(null);
+              setShareModalOpen(true);
+            }}
+            onLogout={handleLogout}
+            showLogout={showLogout}
+          />
+        }
+      >
+        <VStack gap={4} xstyle={styles.shellContent}>
+          <Breadcrumbs
+            path={currentPath}
+            itemCount={items.length}
+            onNavigate={loadFolder}
+            onRefresh={() => loadFolder(currentPath)}
+            loading={loading}
+            metrics={metrics}
+          />
 
-      <main className="max-w-7xl mx-auto w-full flex-1 p-4 flex flex-col gap-4">
-        <Breadcrumbs
-          path={currentPath}
-          itemCount={items.length}
-          onNavigate={loadFolder}
-          onRefresh={() => loadFolder(currentPath)}
-          loading={loading}
-          metrics={metrics}
-        />
+          <FileTable
+            currentPath={currentPath}
+            items={items}
+            layout={layout}
+            onChangeLayout={handleLayoutChange}
+            onNavigate={loadFolder}
+            onOpenFile={handleOpenFile}
+            onRename={handleRename}
+            onDelete={handleDelete}
+            onOpenProperties={(p) => setPropertiesPath(p)}
+            onOpenShare={(p) => {
+              setShareModalPath(p);
+              setShareModalOpen(true);
+            }}
+            onBatchDelete={handleBatchDelete}
+            onBatchZipDownload={handleBatchZipDownload}
+            onBatchMove={handleBatchMove}
+            onCompressToServer={handleCompressToServer}
+            onExtractArchive={handleExtractArchive}
+          />
+        </VStack>
+      </AppShell>
 
-        <FileExplorer
-          currentPath={currentPath}
-          items={items}
-          layout={layout}
-          onChangeLayout={handleLayoutChange}
-          onNavigate={loadFolder}
-          onOpenFile={handleOpenFile}
-          onRename={handleRename}
-          onDelete={handleDelete}
-          onOpenProperties={(p) => setPropertiesPath(p)}
-          onOpenShare={(p) => {
-            setShareModalPath(p);
-            setShareModalOpen(true);
-          }}
-          onBatchDelete={handleBatchDelete}
-          onBatchZipDownload={handleBatchZipDownload}
-          onBatchMove={handleBatchMove}
-          onCompressToServer={handleCompressToServer}
-          onExtractArchive={handleExtractArchive}
-        />
-      </main>
-
-      <FileUploader
+      <UploadDropzone
         isDragging={isDragging}
         tasks={uploadTasks}
         onDismissTask={(id) =>
@@ -554,9 +671,8 @@ export function App() {
         }
       />
 
-      {/* Monaco Code / Text Editor */}
       {editingPath && (
-        <FileEditor
+        <FileEditorModal
           filePath={editingPath}
           currentThemeId={activeThemeId}
           onClose={() => setEditingPath(null)}
@@ -564,7 +680,6 @@ export function App() {
         />
       )}
 
-      {/* Inline Media Lightbox / Audio / Video / PDF Viewer */}
       {mediaViewingPath && (
         <MediaViewerModal
           currentPath={mediaViewingPath}
@@ -574,7 +689,6 @@ export function App() {
         />
       )}
 
-      {/* File Properties & Hashes Modal */}
       {propertiesPath && (
         <FilePropertiesModal
           path={propertiesPath}
@@ -586,7 +700,6 @@ export function App() {
         />
       )}
 
-      {/* Public Share Links Modal */}
       {shareModalOpen && (
         <ShareModal
           initialPath={shareModalPath}
@@ -597,7 +710,6 @@ export function App() {
         />
       )}
 
-      {/* Command Palette (Ctrl+K) */}
       <CommandPalette
         isOpen={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
@@ -605,21 +717,17 @@ export function App() {
         onOpenFile={handleOpenFile}
         onNewFile={handleNewFile}
         onNewFolder={handleNewFolder}
-        onTriggerUpload={() => {
-          const input = document.querySelector('header input[type="file"]') as HTMLInputElement;
-          input?.click();
-        }}
+        onTriggerUpload={() => fileInputRef.current?.click()}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShares={() => {
           setShareModalPath(null);
           setShareModalOpen(true);
         }}
         onChangeLayout={handleLayoutChange}
-        onChangeTheme={setActiveThemeId}
+        onChangeTheme={onChangeTheme}
         onLogout={handleLogout}
       />
 
-      {/* Settings & Admin Modal */}
       <SettingsModal
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -627,54 +735,109 @@ export function App() {
         currentLayout={layout}
         onChangeLayout={handleLayoutChange}
         activeThemeId={activeThemeId}
-        onThemeChanged={setActiveThemeId}
+        onThemeChanged={onChangeTheme}
       />
 
-      {/* Prompt Dialog */}
-      {prompt && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-theme-surface border border-theme-border rounded-2xl max-w-md w-full p-5 shadow-2xl">
-            <h3 className="text-base font-semibold text-theme-text mb-1.5">
-              {prompt.title}
-            </h3>
-            <p className="text-xs text-theme-text-muted mb-4">{prompt.description}</p>
+      <Dialog
+        isOpen={Boolean(prompt)}
+        onOpenChange={(open) => {
+          if (!open) setPrompt(null);
+        }}
+        width={440}
+        padding={0}
+        purpose="form"
+      >
+        {prompt && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cb = prompt.onConfirm;
+              const val = promptValue.trim();
+              setPrompt(null);
+              cb(val);
+            }}
+          >
+            <Layout height="auto">
+              <LayoutHeader hasDivider>
+                <DialogHeader
+                  title={prompt.title}
+                  subtitle={prompt.description}
+                  onOpenChange={(open) => {
+                    if (!open) setPrompt(null);
+                  }}
+                />
+              </LayoutHeader>
+              <LayoutContent padding={5}>
+                <TextInput
+                  label={prompt.title}
+                  isLabelHidden
+                  value={promptValue}
+                  onChange={setPromptValue}
+                  hasAutoFocus
+                />
+              </LayoutContent>
+              <LayoutFooter hasDivider>
+                <HStack justify="end" gap={2} width="100%">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    label="Cancel"
+                    onClick={() => setPrompt(null)}
+                  />
+                  <Button type="submit" size="sm" variant="primary" label="Confirm" />
+                </HStack>
+              </LayoutFooter>
+            </Layout>
+          </form>
+        )}
+      </Dialog>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const cb = prompt.onConfirm;
-                const val = promptValue.trim();
-                setPrompt(null);
-                cb(val);
-              }}
-            >
-              <input
-                type="text"
-                value={promptValue}
-                onChange={(e) => setPromptValue(e.target.value)}
-                autoFocus
-                className="w-full bg-theme-app border border-theme-border rounded-xl px-3.5 py-2 text-sm text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-accent mb-4"
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPrompt(null)}
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-theme-muted hover:bg-theme-muted/80 text-theme-text transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-theme-accent hover:opacity-90 text-white transition"
-                >
-                  Confirm
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
+      <AlertDialog
+        isOpen={Boolean(confirmDialog)}
+        onOpenChange={(open) => {
+          if (!open && !confirmLoading) setConfirmDialog(null);
+        }}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description || ''}
+        actionLabel={confirmDialog?.actionLabel || 'Confirm'}
+        actionVariant={confirmDialog?.actionVariant || 'destructive'}
+        isActionLoading={confirmLoading}
+        onAction={async () => {
+          if (!confirmDialog) return;
+          setConfirmLoading(true);
+          try {
+            await confirmDialog.onConfirm();
+          } finally {
+            setConfirmLoading(false);
+            setConfirmDialog(null);
+          }
+        }}
+      />
+    </>
+  );
+}
+
+export function App() {
+  const [activeThemeId, setActiveThemeId] = useState<string>(() => getActiveThemeId());
+
+  const handleThemeChange = useCallback((themeId: string) => {
+    applyTheme(themeId);
+    setActiveThemeId(themeId);
+  }, []);
+
+  const activeThemeDef = useMemo(() => findTheme(activeThemeId), [activeThemeId]);
+  const astryxTheme = useMemo(() => getAstryxTheme(activeThemeDef), [activeThemeDef]);
+
+  return (
+    <Theme theme={astryxTheme} mode={activeThemeDef.type}>
+      <LayerProvider toast={{ position: 'bottomEnd', maxVisible: 4 }}>
+        <ArkFSContent
+          activeThemeId={activeThemeId}
+          onChangeTheme={handleThemeChange}
+        />
+      </LayerProvider>
+    </Theme>
   );
 }
 

@@ -1,3 +1,5 @@
+import { defineTheme } from '@astryxdesign/core';
+import { neutralTheme } from '@astryxdesign/theme-neutral';
 import type { CustomThemeDefinition, VSCodeThemeData, VSCodeThemeRule } from '../types';
 
 export const BUILTIN_THEMES: CustomThemeDefinition[] = [
@@ -61,7 +63,7 @@ export const BUILTIN_THEMES: CustomThemeDefinition[] = [
       bgMuted: '#44475a',
       borderColor: '#4d5166',
       textMain: '#f8f8f2',
-      textMuted: '#6272a4',
+      textMuted: '#9aa4d6',
       accent: '#bd93f9',
     },
     monacoTheme: {
@@ -111,7 +113,7 @@ export const BUILTIN_THEMES: CustomThemeDefinition[] = [
       bgMuted: '#353b45',
       borderColor: '#3e4451',
       textMain: '#abb2bf',
-      textMuted: '#5c6370',
+      textMuted: '#7f8796',
       accent: '#61afef',
     },
     monacoTheme: {
@@ -156,6 +158,38 @@ export const BUILTIN_THEMES: CustomThemeDefinition[] = [
 const CUSTOM_THEMES_KEY = 'arkfs_custom_themes';
 const ACTIVE_THEME_KEY = 'arkfs_active_theme';
 
+const astryxThemeCache = new Map<string, ReturnType<typeof defineTheme>>();
+
+export function getAstryxTheme(definition: CustomThemeDefinition) {
+  const cacheKey = `${definition.id}:${definition.type}:${definition.appColors.accent}:${definition.appColors.bgApp}`;
+  const cached = astryxThemeCache.get(cacheKey);
+  if (cached) return cached;
+
+  const built = defineTheme({
+    name: `arkfs-${definition.id}`,
+    extends: neutralTheme,
+    tokens: {
+      '--color-accent': definition.appColors.accent,
+      '--color-text-accent': definition.appColors.accent,
+      '--color-icon-accent': definition.appColors.accent,
+      '--color-background-body': definition.appColors.bgApp,
+      '--color-background-surface': definition.appColors.bgSurface,
+      '--color-background-card': definition.appColors.bgSurface,
+      '--color-background-popover': definition.appColors.bgSurface,
+      '--color-background-muted': definition.appColors.bgMuted,
+      '--color-border': definition.appColors.borderColor,
+      '--color-border-emphasized': definition.appColors.borderColor,
+      '--color-text-primary': definition.appColors.textMain,
+      '--color-text-secondary': definition.appColors.textMuted,
+      '--color-icon-primary': definition.appColors.textMain,
+      '--color-icon-secondary': definition.appColors.textMuted,
+    },
+  });
+
+  astryxThemeCache.set(cacheKey, built);
+  return built;
+}
+
 export function getCustomThemes(): CustomThemeDefinition[] {
   try {
     const raw = localStorage.getItem(CUSTOM_THEMES_KEY);
@@ -195,32 +229,14 @@ export function getActiveThemeId(fallback?: string): string {
 
 export function applyTheme(themeId: string): CustomThemeDefinition {
   const theme = findTheme(themeId);
-  const root = document.documentElement;
-
-  root.style.setProperty('--bg-app', theme.appColors.bgApp);
-  root.style.setProperty('--bg-surface', theme.appColors.bgSurface);
-  root.style.setProperty('--bg-muted', theme.appColors.bgMuted);
-  root.style.setProperty('--border-color', theme.appColors.borderColor);
-  root.style.setProperty('--text-main', theme.appColors.textMain);
-  root.style.setProperty('--text-muted', theme.appColors.textMuted);
-  root.style.setProperty('--accent-color', theme.appColors.accent);
-
-  if (theme.type === 'dark') {
-    root.classList.add('dark');
-  } else {
-    root.classList.remove('dark');
-  }
-
   try {
     localStorage.setItem(ACTIVE_THEME_KEY, theme.id);
   } catch {
     // Ignore
   }
-
   return theme;
 }
 
-// Convert VSCode Theme JSON to CustomThemeDefinition
 export function parseVSCodeThemeJson(jsonString: string): CustomThemeDefinition {
   const parsed = JSON.parse(jsonString) as VSCodeThemeData;
 
