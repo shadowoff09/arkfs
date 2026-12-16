@@ -181,7 +181,7 @@ pub async fn auth_middleware(
         return next.run(req).await;
     }
 
-    if path.starts_with("/api/auth/") || !path.starts_with("/api/") {
+    if path.starts_with("/api/auth/") || path.starts_with("/s/") || !path.starts_with("/api/") {
         return next.run(req).await;
     }
 

@@ -22,10 +22,15 @@ chrono = { version = "0.4", features = ["serde"] }
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 sha2 = "0.10"
+md-5 = "0.10"
 base64 = "0.22"
 rand = "0.8"
 time = "0.3"
 urlencoding = "2.1"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+tar = "0.4"
+flate2 = "1.0"
+sysinfo = { version = "0.31", default-features = false, features = ["system"] }
 
 [profile.release]
 opt-level = "z"

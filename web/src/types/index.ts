@@ -82,3 +82,37 @@ export interface CustomThemeDefinition {
     colors: Record<string, string>;
   };
 }
+
+export interface SearchResultItem {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+}
+
+export interface FileInfo {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  mime: string;
+  modified: number | null;
+  created: number | null;
+  sha256: string | null;
+  md5: string | null;
+}
+
+export interface SystemMetrics {
+  total_space: number;
+  available_space: number;
+  used_space: number;
+  used_percent: number;
+}
+
+export interface ShareLink {
+  token: string;
+  path: string;
+  created_at: number;
+  expires_at: number | null;
+  password?: string | null;
+}

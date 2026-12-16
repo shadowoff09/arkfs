@@ -1,5 +1,14 @@
 import { useRef } from 'react';
-import { Folder, FilePlus, FolderPlus, Upload, LogOut, Settings } from 'lucide-react';
+import {
+  Folder,
+  FilePlus,
+  FolderPlus,
+  Upload,
+  LogOut,
+  Settings,
+  Search,
+  Share2,
+} from 'lucide-react';
 
 interface NavbarProps {
   username: string | null;
@@ -7,6 +16,8 @@ interface NavbarProps {
   onNewFolder: () => void;
   onUploadFiles: (files: FileList) => void;
   onOpenSettings: () => void;
+  onOpenSearch: () => void;
+  onOpenShares: () => void;
   onLogout: () => void;
   showLogout: boolean;
 }
@@ -17,6 +28,8 @@ export function Navbar({
   onNewFolder,
   onUploadFiles,
   onOpenSettings,
+  onOpenSearch,
+  onOpenShares,
   onLogout,
   showLogout,
 }: NavbarProps) {
@@ -45,8 +58,31 @@ export function Navbar({
           </div>
         </div>
 
+        {/* Global Quick Search Button */}
+        <button
+          onClick={onOpenSearch}
+          className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-theme-app border border-theme-border text-xs text-theme-text-muted hover:text-theme-text hover:border-theme-accent/40 transition w-56 md:w-64 justify-between"
+        >
+          <div className="flex items-center gap-2">
+            <Search className="w-3.5 h-3.5" />
+            <span>Search files...</span>
+          </div>
+          <kbd className="px-1.5 py-0.5 rounded bg-theme-muted border border-theme-border text-[10px] font-mono text-theme-text-muted">
+            Ctrl+K
+          </kbd>
+        </button>
+
         {/* Action Controls */}
         <div className="flex items-center gap-2">
+          {/* Mobile search trigger */}
+          <button
+            onClick={onOpenSearch}
+            title="Search (Ctrl+K)"
+            className="sm:hidden p-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+
           <button
             onClick={onNewFile}
             title="New File"
@@ -82,6 +118,16 @@ export function Navbar({
           />
 
           <div className="h-4 w-px bg-theme-border mx-1 hidden sm:block" />
+
+          {/* Shares Trigger */}
+          <button
+            onClick={onOpenShares}
+            title="Public Share Links"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
+          >
+            <Share2 className="w-4 h-4" />
+            <span className="hidden lg:inline">Shares</span>
+          </button>
 
           {/* Settings Trigger */}
           <button

@@ -6,7 +6,18 @@ import { FileEditor } from './components/FileEditor';
 import { FileUploader } from './components/FileUploader';
 import { LoginModal } from './components/LoginModal';
 import { SettingsModal } from './components/SettingsModal';
-import type { AuthConfig, DirectoryListing, ExplorerLayout, FileItem, UploadTask } from './types';
+import { MediaViewerModal, isMediaFile } from './components/MediaViewerModal';
+import { FilePropertiesModal } from './components/FilePropertiesModal';
+import { ShareModal } from './components/ShareModal';
+import { CommandPalette } from './components/CommandPalette';
+import type {
+  AuthConfig,
+  DirectoryListing,
+  ExplorerLayout,
+  FileItem,
+  SystemMetrics,
+  UploadTask,
+} from './types';
 import { applyTheme, getActiveThemeId } from './utils/theme';
 
 interface PromptState {
@@ -23,12 +34,21 @@ export function App() {
   );
   const [items, setItems] = useState<FileItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
+
+  // Modals & Panels
   const [editingPath, setEditingPath] = useState<string | null>(null);
+  const [mediaViewingPath, setMediaViewingPath] = useState<string | null>(null);
+  const [propertiesPath, setPropertiesPath] = useState<string | null>(null);
+  const [shareModalPath, setShareModalPath] = useState<string | null>(null);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [promptValue, setPromptValue] = useState('');
   const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
   const [isDragging, setIsDragging] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const dragCounter = useRef(0);
 
   // Layout preference
@@ -51,6 +71,18 @@ export function App() {
       // Ignore
     }
   };
+
+  const fetchMetrics = useCallback(async () => {
+    try {
+      const res = await fetch('/api/metrics');
+      if (res.ok) {
+        const data: SystemMetrics = await res.json();
+        setMetrics(data);
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
 
   const checkAuth = useCallback(async () => {
     try {
@@ -104,13 +136,14 @@ export function App() {
         }
         const data: DirectoryListing = await res.json();
         setItems(data.items || []);
+        fetchMetrics();
       } catch {
         alert('Failed to connect to ArkFS server');
       } finally {
         setLoading(false);
       }
     },
-    [checkAuth]
+    [checkAuth, fetchMetrics]
   );
 
   useEffect(() => {
@@ -134,6 +167,18 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [currentPath, authConfig?.authenticated, loadFolder]);
 
+  // Global hotkeys (Ctrl+K / Cmd+K)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const handleLogout = async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
@@ -151,6 +196,15 @@ export function App() {
   ) => {
     setPromptValue(initialValue);
     setPrompt({ title, description, initialValue, onConfirm });
+  };
+
+  const handleOpenFile = (path: string) => {
+    const filename = path.split('/').pop() || path;
+    if (isMediaFile(filename)) {
+      setMediaViewingPath(path);
+    } else {
+      setEditingPath(path);
+    }
   };
 
   const handleNewFile = () => {
@@ -219,6 +273,107 @@ export function App() {
     } else {
       alert(`Error deleting: ${await res.text()}`);
     }
+  };
+
+  // Batch operations
+  const handleBatchDelete = async (paths: string[]) => {
+    if (!window.confirm(`Delete ${paths.length} selected items?`)) return;
+    try {
+      const res = await fetch('/api/batch/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths }),
+      });
+      if (res.ok) {
+        loadFolder(currentPath);
+      } else {
+        alert(`Error deleting batch: ${await res.text()}`);
+      }
+    } catch {
+      alert('Failed to delete selected items');
+    }
+  };
+
+  const handleBatchZipDownload = async (paths: string[]) => {
+    try {
+      const res = await fetch('/api/batch/zip', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          paths,
+          archive_name: `download-${Date.now()}.zip`,
+        }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `download-${Date.now()}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      alert(`Download failed: ${e instanceof Error ? e.message : 'Unknown error'}`);
+    }
+  };
+
+  const handleCompressToServer = (paths: string[]) => {
+    openPrompt('Compress to Archive', 'Enter archive name (e.g., backup.zip):', 'archive.zip', async (name) => {
+      if (!name) return;
+      try {
+        const res = await fetch('/api/archive/compress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paths, archive_name: name }),
+        });
+        if (res.ok) {
+          loadFolder(currentPath);
+        } else {
+          alert(`Compression failed: ${await res.text()}`);
+        }
+      } catch {
+        alert('Network error while compressing');
+      }
+    });
+  };
+
+  const handleExtractArchive = async (archivePath: string) => {
+    if (!window.confirm(`Extract "${archivePath.split('/').pop()}" here?`)) return;
+    try {
+      const res = await fetch('/api/archive/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: archivePath }),
+      });
+      if (res.ok) {
+        loadFolder(currentPath);
+      } else {
+        alert(`Extraction failed: ${await res.text()}`);
+      }
+    } catch {
+      alert('Network error while extracting archive');
+    }
+  };
+
+  const handleBatchMove = (paths: string[]) => {
+    openPrompt('Move Items', 'Enter destination directory (e.g. documents/subfolder):', currentPath, async (dest) => {
+      try {
+        const res = await fetch('/api/batch/move', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paths, destination: dest }),
+        });
+        if (res.ok) {
+          loadFolder(currentPath);
+        } else {
+          alert(`Move failed: ${await res.text()}`);
+        }
+      } catch {
+        alert('Failed to move items');
+      }
+    });
   };
 
   const uploadFiles = useCallback(
@@ -350,6 +505,11 @@ export function App() {
         onNewFolder={handleNewFolder}
         onUploadFiles={uploadFiles}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSearch={() => setCommandPaletteOpen(true)}
+        onOpenShares={() => {
+          setShareModalPath(null);
+          setShareModalOpen(true);
+        }}
         onLogout={handleLogout}
         showLogout={showLogout}
       />
@@ -361,6 +521,7 @@ export function App() {
           onNavigate={loadFolder}
           onRefresh={() => loadFolder(currentPath)}
           loading={loading}
+          metrics={metrics}
         />
 
         <FileExplorer
@@ -369,9 +530,19 @@ export function App() {
           layout={layout}
           onChangeLayout={handleLayoutChange}
           onNavigate={loadFolder}
-          onEdit={setEditingPath}
+          onOpenFile={handleOpenFile}
           onRename={handleRename}
           onDelete={handleDelete}
+          onOpenProperties={(p) => setPropertiesPath(p)}
+          onOpenShare={(p) => {
+            setShareModalPath(p);
+            setShareModalOpen(true);
+          }}
+          onBatchDelete={handleBatchDelete}
+          onBatchZipDownload={handleBatchZipDownload}
+          onBatchMove={handleBatchMove}
+          onCompressToServer={handleCompressToServer}
+          onExtractArchive={handleExtractArchive}
         />
       </main>
 
@@ -383,6 +554,7 @@ export function App() {
         }
       />
 
+      {/* Monaco Code / Text Editor */}
       {editingPath && (
         <FileEditor
           filePath={editingPath}
@@ -392,6 +564,62 @@ export function App() {
         />
       )}
 
+      {/* Inline Media Lightbox / Audio / Video / PDF Viewer */}
+      {mediaViewingPath && (
+        <MediaViewerModal
+          currentPath={mediaViewingPath}
+          folderItems={items}
+          onClose={() => setMediaViewingPath(null)}
+          onNavigateFile={setMediaViewingPath}
+        />
+      )}
+
+      {/* File Properties & Hashes Modal */}
+      {propertiesPath && (
+        <FilePropertiesModal
+          path={propertiesPath}
+          onClose={() => setPropertiesPath(null)}
+          onOpenShare={(p) => {
+            setShareModalPath(p);
+            setShareModalOpen(true);
+          }}
+        />
+      )}
+
+      {/* Public Share Links Modal */}
+      {shareModalOpen && (
+        <ShareModal
+          initialPath={shareModalPath}
+          onClose={() => {
+            setShareModalOpen(false);
+            setShareModalPath(null);
+          }}
+        />
+      )}
+
+      {/* Command Palette (Ctrl+K) */}
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onNavigate={loadFolder}
+        onOpenFile={handleOpenFile}
+        onNewFile={handleNewFile}
+        onNewFolder={handleNewFolder}
+        onTriggerUpload={() => {
+          const input = document.querySelector('header input[type="file"]') as HTMLInputElement;
+          input?.click();
+        }}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenShares={() => {
+          setShareModalPath(null);
+          setShareModalOpen(true);
+        }}
+        onChangeLayout={handleLayoutChange}
+        onChangeTheme={setActiveThemeId}
+        onLogout={handleLogout}
+      />
+
+      {/* Settings & Admin Modal */}
       <SettingsModal
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -402,6 +630,7 @@ export function App() {
         onThemeChanged={setActiveThemeId}
       />
 
+      {/* Prompt Dialog */}
       {prompt && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-theme-surface border border-theme-border rounded-2xl max-w-md w-full p-5 shadow-2xl">

@@ -12,6 +12,15 @@ pub struct DynamicAuthConfig {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ShareLink {
+    pub token: String,
+    pub path: String,
+    pub created_at: u64,
+    pub expires_at: Option<u64>,
+    pub password: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
     pub auth: DynamicAuthConfig,
@@ -19,6 +28,8 @@ pub struct AppSettings {
     pub default_theme: String,
     #[serde(default = "default_layout")]
     pub default_layout: String,
+    #[serde(default)]
+    pub shares: Vec<ShareLink>,
 }
 
 fn default_theme() -> String {
@@ -47,6 +58,7 @@ impl Default for AppSettings {
             auth: DynamicAuthConfig::default(),
             default_theme: default_theme(),
             default_layout: default_layout(),
+            shares: Vec::new(),
         }
     }
 }
