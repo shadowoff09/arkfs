@@ -23,13 +23,43 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Configure Docker daemon registry mirror & auth
+        run: |
+          docker logout || true
+          rm -f ~/.docker/config.json || true
+          sudo mkdir -p /etc/docker
+          python3 -c '
+          import json, os
+          path = "/etc/docker/daemon.json"
+          data = {}
+          if os.path.exists(path):
+              try:
+                  with open(path) as f:
+                      data = json.load(f)
+              except Exception:
+                  pass
+          data["registry-mirrors"] = ["https://mirror.gcr.io"]
+          with open("/tmp/daemon.json", "w") as f:
+              json.dump(data, f, indent=2)
+          '
+          sudo mv /tmp/daemon.json /etc/docker/daemon.json
+          sudo systemctl restart docker
+          timeout 30 sh -c 'until docker info >/dev/null 2>&1; do sleep 1; done'
+
       - name: Set up QEMU (multi-architecture emulation)
         uses: docker/setup-qemu-action@v3
         with:
           platforms: linux/amd64,linux/arm64
+          image: mirror.gcr.io/tonistiigi/binfmt:latest
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: |
+            image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Log in to GitHub Container Registry (ghcr.io)
         uses: docker/login-action@v3
