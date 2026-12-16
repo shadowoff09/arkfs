@@ -90,8 +90,9 @@ pub async fn list_files(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PathQuery>,
 ) -> Result<Json<DirectoryListing>, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
     let rel_path = query.path.unwrap_or_default();
-    let target_dir = resolve_safe_path(&state.root_dir, &rel_path)
+    let target_dir = resolve_safe_path(&root_dir, &rel_path)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
     if !target_dir.exists() {
@@ -106,6 +107,12 @@ pub async fn list_files(
 
     while let Ok(Some(entry)) = dir_entries.next_entry().await {
         let name = entry.file_name().to_string_lossy().to_string();
+
+        // Hide internal configuration file from file explorer
+        if name == ".arkfs_config.json" {
+            continue;
+        }
+
         let metadata = entry.metadata().await.ok();
         let is_dir = metadata.as_ref().map(|m| m.is_dir()).unwrap_or(false);
         let size = metadata.as_ref().map(|m| m.len()).unwrap_or(0);
@@ -133,8 +140,9 @@ pub async fn get_file_content(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PathQuery>,
 ) -> Result<String, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
     let rel_path = query.path.unwrap_or_default();
-    let target = resolve_safe_path(&state.root_dir, &rel_path)
+    let target = resolve_safe_path(&root_dir, &rel_path)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
     if !target.exists() || !target.is_file() {
@@ -151,8 +159,9 @@ pub async fn save_file_content(
     Query(query): Query<PathQuery>,
     body: String,
 ) -> Result<StatusCode, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
     let rel_path = query.path.unwrap_or_default();
-    let target = resolve_safe_path(&state.root_dir, &rel_path)
+    let target = resolve_safe_path(&root_dir, &rel_path)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
     if let Some(parent) = target.parent() {
@@ -176,8 +185,9 @@ pub async fn upload_file(
     Query(query): Query<UploadQuery>,
     body: Body,
 ) -> Result<StatusCode, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
     let rel_dir = query.path.unwrap_or_default();
-    let target_dir = resolve_safe_path(&state.root_dir, &rel_dir)
+    let target_dir = resolve_safe_path(&root_dir, &rel_dir)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
     let filename = query.filename.trim();
@@ -223,8 +233,9 @@ pub async fn download_file(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PathQuery>,
 ) -> Result<Response, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
     let rel_path = query.path.unwrap_or_default();
-    let target = resolve_safe_path(&state.root_dir, &rel_path)
+    let target = resolve_safe_path(&root_dir, &rel_path)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
     if !target.exists() {
@@ -264,7 +275,8 @@ pub async fn create_directory(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<MkdirRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let target = resolve_safe_path(&state.root_dir, &payload.path)
+    let root_dir = state.read().await.root_dir.clone();
+    let target = resolve_safe_path(&root_dir, &payload.path)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
     fs::create_dir_all(&target)
@@ -278,9 +290,10 @@ pub async fn rename_item(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<RenameRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let src = resolve_safe_path(&state.root_dir, &payload.from)
+    let root_dir = state.read().await.root_dir.clone();
+    let src = resolve_safe_path(&root_dir, &payload.from)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
-    let dst = resolve_safe_path(&state.root_dir, &payload.to)
+    let dst = resolve_safe_path(&root_dir, &payload.to)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
     if !src.exists() {
@@ -306,11 +319,12 @@ pub async fn delete_item(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PathQuery>,
 ) -> Result<StatusCode, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
     let rel_path = query.path.unwrap_or_default();
-    let target = resolve_safe_path(&state.root_dir, &rel_path)
+    let target = resolve_safe_path(&root_dir, &rel_path)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
 
-    if target == state.root_dir {
+    if target == root_dir {
         return Err((StatusCode::FORBIDDEN, "Root directory cannot be deleted".into()));
     }
 

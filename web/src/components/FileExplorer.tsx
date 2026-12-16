@@ -1,21 +1,21 @@
 import {
-  Folder,
-  File,
-  FileCode2,
-  FileText,
-  FileImage,
-  FileArchive,
   ArrowLeft,
   Download,
   Pencil,
   Trash2,
   FolderOpen,
+  LayoutList,
+  LayoutGrid,
+  ListFilter,
 } from 'lucide-react';
-import type { FileItem } from '../types';
+import type { ExplorerLayout, FileItem } from '../types';
+import { FileIcon } from './FileIcon';
 
 interface FileExplorerProps {
   currentPath: string;
   items: FileItem[];
+  layout: ExplorerLayout;
+  onChangeLayout: (layout: ExplorerLayout) => void;
   onNavigate: (path: string) => void;
   onEdit: (path: string) => void;
   onRename: (itemPath: string, currentName: string) => void;
@@ -39,31 +39,11 @@ function formatDate(timestamp: number | null): string {
   })}`;
 }
 
-function renderItemIcon(isDir: boolean, name: string) {
-  if (isDir) {
-    return <Folder className="w-5 h-5 text-amber-400 fill-amber-400/20 shrink-0" />;
-  }
-
-  const ext = name.split('.').pop()?.toLowerCase() || '';
-  if (['rs', 'ts', 'tsx', 'js', 'jsx', 'py', 'go', 'json', 'yaml', 'yml', 'toml', 'sh', 'html', 'css', 'sql'].includes(ext)) {
-    return <FileCode2 className="w-5 h-5 text-blue-400 shrink-0" />;
-  }
-  if (['txt', 'md', 'log', 'env', 'conf', 'ini'].includes(ext)) {
-    return <FileText className="w-5 h-5 text-zinc-300 shrink-0" />;
-  }
-  if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico'].includes(ext)) {
-    return <FileImage className="w-5 h-5 text-emerald-400 shrink-0" />;
-  }
-  if (['zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar'].includes(ext)) {
-    return <FileArchive className="w-5 h-5 text-purple-400 shrink-0" />;
-  }
-
-  return <File className="w-5 h-5 text-zinc-400 shrink-0" />;
-}
-
 export function FileExplorer({
   currentPath,
   items,
+  layout,
+  onChangeLayout,
   onNavigate,
   onEdit,
   onRename,
@@ -79,117 +59,302 @@ export function FileExplorer({
     : '';
 
   return (
-    <div className="bg-zinc-900/50 rounded-xl border border-zinc-800/80 overflow-hidden shadow-xl flex-1 flex flex-col">
-      <div className="overflow-x-auto flex-1">
-        <table className="w-full text-left border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-zinc-800 bg-zinc-900/90 text-zinc-400 text-xs uppercase tracking-wider select-none">
-              <th className="py-3 px-4 w-10" />
-              <th className="py-3 px-4 font-medium">Name</th>
-              <th className="py-3 px-4 font-medium w-28 text-right">Size</th>
-              <th className="py-3 px-4 font-medium w-44 hidden md:table-cell text-right">
-                Modified
-              </th>
-              <th className="py-3 px-4 font-medium w-36 text-center">Actions</th>
-            </tr>
-          </thead>
+    <div className="bg-theme-surface/70 rounded-xl border border-theme-border overflow-hidden shadow-xl flex-1 flex flex-col backdrop-blur-sm">
+      {/* View Switcher Header Bar */}
+      <div className="px-4 py-2.5 border-b border-theme-border flex items-center justify-between bg-theme-surface/90 text-xs">
+        <span className="text-theme-text-muted font-medium">
+          {sorted.length} {sorted.length === 1 ? 'item' : 'items'}
+        </span>
 
-          <tbody className="divide-y divide-zinc-800/60">
-            {currentPath && (
-              <tr
-                onClick={() => onNavigate(parentPath)}
-                className="cursor-pointer hover:bg-zinc-800/40 transition select-none"
-              >
-                <td className="py-2.5 px-4">
-                  <ArrowLeft className="w-4 h-4 text-zinc-400" />
-                </td>
-                <td className="py-2.5 px-4 text-zinc-300 font-medium" colSpan={4}>
-                  .. (Back)
-                </td>
+        <div className="flex items-center gap-1 bg-theme-muted/50 p-0.5 rounded-lg border border-theme-border">
+          <button
+            onClick={() => onChangeLayout('table')}
+            title="Table View"
+            className={`p-1.5 rounded-md transition ${
+              layout === 'table'
+                ? 'bg-theme-accent text-white shadow-sm'
+                : 'text-theme-text-muted hover:text-theme-text'
+            }`}
+          >
+            <LayoutList className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => onChangeLayout('grid')}
+            title="Grid View"
+            className={`p-1.5 rounded-md transition ${
+              layout === 'grid'
+                ? 'bg-theme-accent text-white shadow-sm'
+                : 'text-theme-text-muted hover:text-theme-text'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => onChangeLayout('compact')}
+            title="Compact View"
+            className={`p-1.5 rounded-md transition ${
+              layout === 'compact'
+                ? 'bg-theme-accent text-white shadow-sm'
+                : 'text-theme-text-muted hover:text-theme-text'
+            }`}
+          >
+            <ListFilter className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Render Mode: Table View */}
+      {layout === 'table' && (
+        <div className="overflow-x-auto flex-1">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-theme-border bg-theme-surface text-theme-text-muted text-xs uppercase tracking-wider select-none">
+                <th className="py-3 px-4 w-10" />
+                <th className="py-3 px-4 font-medium">Name</th>
+                <th className="py-3 px-4 font-medium w-28 text-right">Size</th>
+                <th className="py-3 px-4 font-medium w-44 hidden md:table-cell text-right">
+                  Modified
+                </th>
+                <th className="py-3 px-4 font-medium w-36 text-center">Actions</th>
               </tr>
-            )}
+            </thead>
 
-            {sorted.map((item) => {
-              const itemPath = currentPath ? `${currentPath}/${item.name}` : item.name;
-
-              return (
+            <tbody className="divide-y divide-theme-border/50">
+              {currentPath && (
                 <tr
-                  key={item.name}
-                  className="hover:bg-zinc-800/40 transition group"
+                  onClick={() => onNavigate(parentPath)}
+                  className="cursor-pointer hover:bg-theme-muted/40 transition select-none"
                 >
-                  <td className="py-3 px-4">{renderItemIcon(item.is_dir, item.name)}</td>
-
-                  <td className="py-3 px-4">
-                    <button
-                      onClick={() =>
-                        item.is_dir ? onNavigate(itemPath) : onEdit(itemPath)
-                      }
-                      className="text-zinc-200 hover:text-blue-400 font-medium transition text-left break-all"
-                    >
-                      {item.name}
-                    </button>
+                  <td className="py-2.5 px-4">
+                    <ArrowLeft className="w-4 h-4 text-theme-text-muted" />
                   </td>
-
-                  <td className="py-3 px-4 text-xs font-mono text-zinc-400 text-right whitespace-nowrap">
-                    {item.is_dir ? '-' : formatBytes(item.size)}
+                  <td className="py-2.5 px-4 text-theme-text font-medium" colSpan={4}>
+                    .. (Parent Directory)
                   </td>
+                </tr>
+              )}
 
-                  <td className="py-3 px-4 text-xs text-zinc-400 text-right hidden md:table-cell whitespace-nowrap">
-                    {formatDate(item.modified)}
-                  </td>
+              {sorted.map((item) => {
+                const itemPath = currentPath ? `${currentPath}/${item.name}` : item.name;
 
-                  <td className="py-3 px-4">
-                    <div className="flex items-center justify-center gap-1">
-                      {!item.is_dir && (
-                        <>
-                          <button
-                            onClick={() => onEdit(itemPath)}
-                            title="Edit File"
-                            className="p-1.5 rounded-md text-zinc-400 hover:text-blue-400 hover:bg-zinc-800 transition"
-                          >
-                            <FileCode2 className="w-4 h-4" />
-                          </button>
+                return (
+                  <tr
+                    key={item.name}
+                    className="hover:bg-theme-muted/40 transition group"
+                  >
+                    <td className="py-3 px-4">
+                      <FileIcon isDir={item.is_dir} name={item.name} size="sm" />
+                    </td>
 
+                    <td className="py-3 px-4">
+                      <button
+                        onClick={() =>
+                          item.is_dir ? onNavigate(itemPath) : onEdit(itemPath)
+                        }
+                        className="text-theme-text hover:text-theme-accent font-medium transition text-left break-all"
+                      >
+                        {item.name}
+                      </button>
+                    </td>
+
+                    <td className="py-3 px-4 text-xs font-mono text-theme-text-muted text-right whitespace-nowrap">
+                      {item.is_dir ? '-' : formatBytes(item.size)}
+                    </td>
+
+                    <td className="py-3 px-4 text-xs text-theme-text-muted text-right hidden md:table-cell whitespace-nowrap">
+                      {formatDate(item.modified)}
+                    </td>
+
+                    <td className="py-3 px-4">
+                      <div className="flex items-center justify-center gap-1">
+                        {!item.is_dir && (
                           <a
                             href={`/api/download?path=${encodeURIComponent(itemPath)}`}
                             download={item.name}
                             title="Download"
-                            className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
+                            className="p-1.5 rounded-md text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
                           >
                             <Download className="w-4 h-4" />
                           </a>
-                        </>
-                      )}
+                        )}
 
-                      <button
-                        onClick={() => onRename(itemPath, item.name)}
-                        title="Rename / Move"
-                        className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
+                        <button
+                          onClick={() => onRename(itemPath, item.name)}
+                          title="Rename / Move"
+                          className="p-1.5 rounded-md text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
 
-                      <button
-                        onClick={() => onDelete(itemPath, item.name)}
-                        title="Delete"
-                        className="p-1.5 rounded-md text-zinc-400 hover:text-rose-400 hover:bg-zinc-800 transition"
+                        <button
+                          onClick={() => onDelete(itemPath, item.name)}
+                          title="Delete"
+                          className="p-1.5 rounded-md text-theme-text-muted hover:text-rose-400 hover:bg-theme-muted transition"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Render Mode: Grid View */}
+      {layout === 'grid' && (
+        <div className="p-4 overflow-y-auto flex-1">
+          {currentPath && (
+            <button
+              onClick={() => onNavigate(parentPath)}
+              className="mb-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-theme-border bg-theme-surface hover:bg-theme-muted text-theme-text text-xs transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to parent directory</span>
+            </button>
+          )}
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+            {sorted.map((item) => {
+              const itemPath = currentPath ? `${currentPath}/${item.name}` : item.name;
+
+              return (
+                <div
+                  key={item.name}
+                  className="group relative bg-theme-surface border border-theme-border rounded-xl p-3 flex flex-col items-center text-center hover:border-theme-accent/60 hover:shadow-lg transition cursor-pointer"
+                  onClick={() => (item.is_dir ? onNavigate(itemPath) : onEdit(itemPath))}
+                >
+                  <div className="my-2">
+                    <FileIcon isDir={item.is_dir} name={item.name} size="md" />
+                  </div>
+
+                  <span
+                    className="text-xs font-medium text-theme-text truncate w-full group-hover:text-theme-accent transition"
+                    title={item.name}
+                  >
+                    {item.name}
+                  </span>
+
+                  <span className="text-[10px] text-theme-text-muted font-mono mt-1">
+                    {item.is_dir ? 'Directory' : formatBytes(item.size)}
+                  </span>
+
+                  {/* Hover action overlay */}
+                  <div
+                    className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition flex items-center gap-0.5 bg-theme-surface/90 rounded-md p-0.5 shadow border border-theme-border"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {!item.is_dir && (
+                      <a
+                        href={`/api/download?path=${encodeURIComponent(itemPath)}`}
+                        download={item.name}
+                        title="Download"
+                        className="p-1 rounded text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                        <Download className="w-3 h-3" />
+                      </a>
+                    )}
+                    <button
+                      onClick={() => onRename(itemPath, item.name)}
+                      title="Rename"
+                      className="p-1 rounded text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                    <button
+                      onClick={() => onDelete(itemPath, item.name)}
+                      title="Delete"
+                      className="p-1 rounded text-theme-text-muted hover:text-rose-400 hover:bg-theme-muted transition"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-        </table>
-      </div>
+          </div>
+        </div>
+      )}
+
+      {/* Render Mode: Compact View */}
+      {layout === 'compact' && (
+        <div className="p-2 overflow-y-auto flex-1">
+          {currentPath && (
+            <div
+              onClick={() => onNavigate(parentPath)}
+              className="flex items-center gap-2 p-2 rounded-lg cursor-pointer hover:bg-theme-muted/50 text-xs text-theme-text-muted mb-1 transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>.. (Parent Directory)</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
+            {sorted.map((item) => {
+              const itemPath = currentPath ? `${currentPath}/${item.name}` : item.name;
+
+              return (
+                <div
+                  key={item.name}
+                  className="group flex items-center justify-between p-2 rounded-lg hover:bg-theme-muted/50 transition cursor-pointer text-xs"
+                  onClick={() => (item.is_dir ? onNavigate(itemPath) : onEdit(itemPath))}
+                >
+                  <div className="flex items-center gap-2 min-w-0 pr-2">
+                    <FileIcon isDir={item.is_dir} name={item.name} size="sm" />
+                    <span className="text-theme-text font-medium truncate group-hover:text-theme-accent transition">
+                      {item.name}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] font-mono text-theme-text-muted">
+                      {item.is_dir ? '-' : formatBytes(item.size)}
+                    </span>
+
+                    <div
+                      className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {!item.is_dir && (
+                        <a
+                          href={`/api/download?path=${encodeURIComponent(itemPath)}`}
+                          download={item.name}
+                          className="p-1 rounded text-theme-text-muted hover:text-theme-text hover:bg-theme-muted"
+                          title="Download"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        onClick={() => onRename(itemPath, item.name)}
+                        className="p-1 rounded text-theme-text-muted hover:text-theme-text hover:bg-theme-muted"
+                        title="Rename"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => onDelete(itemPath, item.name)}
+                        className="p-1 rounded text-theme-text-muted hover:text-rose-400 hover:bg-theme-muted"
+                        title="Delete"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {sorted.length === 0 && (
-        <div className="py-16 flex flex-col items-center justify-center text-zinc-500">
+        <div className="py-16 flex flex-col items-center justify-center text-theme-text-muted">
           <FolderOpen className="w-12 h-12 mb-2 opacity-40 stroke-[1.5]" />
-          <p className="text-sm font-medium text-zinc-400">Folder is empty</p>
-          <p className="text-xs text-zinc-600 mt-1">
+          <p className="text-sm font-medium text-theme-text">Folder is empty</p>
+          <p className="text-xs text-theme-text-muted mt-1">
             Drag and drop files here or create a new file.
           </p>
         </div>

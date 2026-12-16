@@ -5,7 +5,9 @@ import { FileExplorer } from './components/FileExplorer';
 import { FileEditor } from './components/FileEditor';
 import { FileUploader } from './components/FileUploader';
 import { LoginModal } from './components/LoginModal';
-import type { AuthConfig, DirectoryListing, FileItem, UploadTask } from './types';
+import { SettingsModal } from './components/SettingsModal';
+import type { AuthConfig, DirectoryListing, ExplorerLayout, FileItem, UploadTask } from './types';
+import { applyTheme, getActiveThemeId } from './utils/theme';
 
 interface PromptState {
   title: string;
@@ -26,7 +28,29 @@ export function App() {
   const [promptValue, setPromptValue] = useState('');
   const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const dragCounter = useRef(0);
+
+  // Layout preference
+  const [layout, setLayout] = useState<ExplorerLayout>(() => {
+    return (localStorage.getItem('arkfs_layout') as ExplorerLayout) || 'table';
+  });
+
+  // Active theme
+  const [activeThemeId, setActiveThemeId] = useState<string>(() => getActiveThemeId());
+
+  useEffect(() => {
+    applyTheme(activeThemeId);
+  }, [activeThemeId]);
+
+  const handleLayoutChange = (newLayout: ExplorerLayout) => {
+    setLayout(newLayout);
+    try {
+      localStorage.setItem('arkfs_layout', newLayout);
+    } catch {
+      // Ignore
+    }
+  };
 
   const checkAuth = useCallback(async () => {
     try {
@@ -37,17 +61,27 @@ export function App() {
           password_enabled: true,
           authenticated: false,
           username: null,
+          is_admin: false,
         });
         return;
       }
       const data: AuthConfig = await res.json();
       setAuthConfig(data);
+
+      if (!localStorage.getItem('arkfs_active_theme') && data.default_theme) {
+        setActiveThemeId(data.default_theme);
+        applyTheme(data.default_theme);
+      }
+      if (!localStorage.getItem('arkfs_layout') && data.default_layout) {
+        setLayout(data.default_layout as ExplorerLayout);
+      }
     } catch {
       setAuthConfig({
         oidc_enabled: false,
         password_enabled: true,
         authenticated: false,
         username: null,
+        is_admin: false,
       });
     }
   }, []);
@@ -296,7 +330,7 @@ export function App() {
 
   if (!authConfig) {
     return (
-      <div className="min-h-screen bg-zinc-950 flex items-center justify-center text-zinc-500 text-sm">
+      <div className="min-h-screen bg-theme-app flex items-center justify-center text-theme-text-muted text-sm">
         Loading ArkFS...
       </div>
     );
@@ -309,12 +343,13 @@ export function App() {
   const showLogout = authConfig.oidc_enabled || authConfig.password_enabled;
 
   return (
-    <div className="min-h-screen bg-zinc-950 flex flex-col">
+    <div className="min-h-screen bg-theme-app flex flex-col text-theme-text">
       <Navbar
         username={authConfig.username}
         onNewFile={handleNewFile}
         onNewFolder={handleNewFolder}
         onUploadFiles={uploadFiles}
+        onOpenSettings={() => setSettingsOpen(true)}
         onLogout={handleLogout}
         showLogout={showLogout}
       />
@@ -331,6 +366,8 @@ export function App() {
         <FileExplorer
           currentPath={currentPath}
           items={items}
+          layout={layout}
+          onChangeLayout={handleLayoutChange}
           onNavigate={loadFolder}
           onEdit={setEditingPath}
           onRename={handleRename}
@@ -349,18 +386,29 @@ export function App() {
       {editingPath && (
         <FileEditor
           filePath={editingPath}
+          currentThemeId={activeThemeId}
           onClose={() => setEditingPath(null)}
           onSaved={() => loadFolder(currentPath)}
         />
       )}
 
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        isAdmin={authConfig.is_admin}
+        currentLayout={layout}
+        onChangeLayout={handleLayoutChange}
+        activeThemeId={activeThemeId}
+        onThemeChanged={setActiveThemeId}
+      />
+
       {prompt && (
-        <div className="fixed inset-0 z-50 bg-zinc-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl max-w-md w-full p-5 shadow-2xl">
-            <h3 className="text-base font-semibold text-zinc-100 mb-1.5">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-theme-surface border border-theme-border rounded-2xl max-w-md w-full p-5 shadow-2xl">
+            <h3 className="text-base font-semibold text-theme-text mb-1.5">
               {prompt.title}
             </h3>
-            <p className="text-xs text-zinc-400 mb-4">{prompt.description}</p>
+            <p className="text-xs text-theme-text-muted mb-4">{prompt.description}</p>
 
             <form
               onSubmit={(e) => {
@@ -376,19 +424,19 @@ export function App() {
                 value={promptValue}
                 onChange={(e) => setPromptValue(e.target.value)}
                 autoFocus
-                className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2 text-sm text-zinc-100 focus:outline-none focus:border-blue-500 mb-4"
+                className="w-full bg-theme-app border border-theme-border rounded-xl px-3.5 py-2 text-sm text-theme-text focus:outline-none focus:ring-1 focus:ring-theme-accent mb-4"
               />
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setPrompt(null)}
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition"
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-theme-muted hover:bg-theme-muted/80 text-theme-text transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white transition"
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-theme-accent hover:opacity-90 text-white transition"
                 >
                   Confirm
                 </button>

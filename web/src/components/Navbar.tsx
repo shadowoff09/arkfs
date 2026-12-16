@@ -1,11 +1,12 @@
 import { useRef } from 'react';
-import { Folder, FilePlus, FolderPlus, Upload, LogOut } from 'lucide-react';
+import { Folder, FilePlus, FolderPlus, Upload, LogOut, Settings } from 'lucide-react';
 
 interface NavbarProps {
   username: string | null;
   onNewFile: () => void;
   onNewFolder: () => void;
   onUploadFiles: (files: FileList) => void;
+  onOpenSettings: () => void;
   onLogout: () => void;
   showLogout: boolean;
 }
@@ -15,6 +16,7 @@ export function Navbar({
   onNewFile,
   onNewFolder,
   onUploadFiles,
+  onOpenSettings,
   onLogout,
   showLogout,
 }: NavbarProps) {
@@ -28,43 +30,45 @@ export function Navbar({
   };
 
   return (
-    <header className="border-b border-zinc-800/80 bg-zinc-900/75 backdrop-blur-md sticky top-0 z-30">
-      <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+    <header className="border-b border-theme-border bg-theme-surface/80 backdrop-blur-md sticky top-0 z-30">
+      <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
+        {/* Logo and Brand */}
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-blue-500/10 text-blue-400 rounded-lg border border-blue-500/20">
+          <div className="p-2 bg-theme-accent/15 text-theme-accent rounded-lg border border-theme-accent/30">
             <Folder className="w-5 h-5" />
           </div>
           <div className="flex items-center gap-2">
-            <h1 className="text-base font-semibold tracking-tight text-zinc-100">ArkFS</h1>
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 font-mono border border-zinc-700/50">
+            <h1 className="text-base font-semibold tracking-tight text-theme-text">ArkFS</h1>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-theme-muted text-theme-text-muted font-mono border border-theme-border">
               v0.3
             </span>
           </div>
         </div>
 
+        {/* Action Controls */}
         <div className="flex items-center gap-2">
           <button
             onClick={onNewFile}
             title="New File"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700/80 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-theme-muted hover:bg-theme-muted/80 text-theme-text border border-theme-border transition"
           >
-            <FilePlus className="w-4 h-4 text-zinc-300" />
+            <FilePlus className="w-4 h-4 text-theme-text-muted" />
             <span className="hidden sm:inline">New File</span>
           </button>
 
           <button
             onClick={onNewFolder}
             title="New Folder"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-zinc-100 border border-zinc-700/80 transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-theme-muted hover:bg-theme-muted/80 text-theme-text border border-theme-border transition"
           >
-            <FolderPlus className="w-4 h-4 text-zinc-300" />
+            <FolderPlus className="w-4 h-4 text-theme-text-muted" />
             <span className="hidden sm:inline">New Folder</span>
           </button>
 
           <button
             onClick={() => fileInputRef.current?.click()}
             title="Upload Files"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white transition shadow-sm shadow-blue-600/20"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-theme-accent hover:opacity-90 text-white transition shadow-sm"
           >
             <Upload className="w-4 h-4" />
             <span className="hidden sm:inline">Upload</span>
@@ -77,8 +81,20 @@ export function Navbar({
             onChange={handleFileChange}
           />
 
+          <div className="h-4 w-px bg-theme-border mx-1 hidden sm:block" />
+
+          {/* Settings Trigger */}
+          <button
+            onClick={onOpenSettings}
+            title="Settings & Admin"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
+          >
+            <Settings className="w-4 h-4" />
+            <span className="hidden md:inline">Settings</span>
+          </button>
+
           {username && username !== 'public' && (
-            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-zinc-900 border border-zinc-800 rounded-lg text-xs font-mono text-zinc-300">
+            <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-theme-surface border border-theme-border rounded-lg text-xs font-mono text-theme-text">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
               <span>{username}</span>
             </div>
@@ -88,7 +104,7 @@ export function Navbar({
             <button
               onClick={onLogout}
               title="Sign Out"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-rose-400 hover:bg-zinc-800/80 transition"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-theme-text-muted hover:text-rose-400 hover:bg-theme-muted transition"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden md:inline">Logout</span>

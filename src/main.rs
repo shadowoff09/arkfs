@@ -1,4 +1,5 @@
 mod auth;
+mod config;
 mod files;
 
 use axum::{
@@ -6,14 +7,15 @@ use axum::{
     http::{header, StatusCode, Uri},
     middleware,
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     Router,
 };
 use axum_extra::extract::cookie::Key;
 use mime_guess::from_path;
 use rust_embed::RustEmbed;
-use std::{env, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{net::SocketAddr, ops::Deref, path::PathBuf, sync::Arc};
 use tokio::fs;
+use tokio::sync::RwLock;
 use tower_http::compression::CompressionLayer;
 use tower_http::trace::TraceLayer;
 use tracing::info;
@@ -22,13 +24,25 @@ use tracing::info;
 #[folder = "web/dist/"]
 struct Assets;
 
-#[derive(Clone)]
-pub struct AppState {
+pub struct AppStateInner {
     pub root_dir: PathBuf,
     pub password: Option<String>,
     pub oidc: Option<auth::OidcConfig>,
     pub cookie_key: Key,
     pub http_client: reqwest::Client,
+    pub settings: config::AppSettings,
+    pub port: u16,
+}
+
+pub struct AppState {
+    pub inner: RwLock<AppStateInner>,
+}
+
+impl Deref for AppState {
+    type Target = RwLock<AppStateInner>;
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
 }
 
 #[tokio::main]
@@ -41,13 +55,13 @@ async fn main() {
         .compact()
         .init();
 
-    let port: u16 = env::var("PORT")
+    let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8080);
 
-    let raw_root = env::var("ROOT_PATH")
-        .or_else(|_| env::var("ROOT_DIR"))
+    let raw_root = std::env::var("ROOT_PATH")
+        .or_else(|_| std::env::var("ROOT_DIR"))
         .unwrap_or_else(|_| "./data".to_string());
 
     let root_path = PathBuf::from(&raw_root);
@@ -61,21 +75,41 @@ async fn main() {
         .canonicalize()
         .expect("Failed to canonicalize root directory");
 
-    let password = env::var("AUTH_PASSWORD")
-        .or_else(|_| env::var("PASSWORD"))
+    // Load persisted runtime configuration
+    let settings = config::load_settings(&root_dir).await;
+
+    // Resolve password: env var takes precedence, fallback to persisted settings
+    let password = std::env::var("AUTH_PASSWORD")
+        .or_else(|_| std::env::var("PASSWORD"))
         .ok()
-        .filter(|p| !p.trim().is_empty());
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| settings.auth.admin_password.clone());
 
     let http_client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
         .build()
         .expect("Failed to create HTTP client");
 
-    // OIDC discovery
-    let oidc_issuer = env::var("OIDC_ISSUER_URL").ok().filter(|s| !s.trim().is_empty());
-    let oidc_client_id = env::var("OIDC_CLIENT_ID").ok().filter(|s| !s.trim().is_empty());
-    let oidc_client_secret = env::var("OIDC_CLIENT_SECRET").ok().filter(|s| !s.trim().is_empty());
-    let oidc_redirect_url = env::var("OIDC_REDIRECT_URL").ok().filter(|s| !s.trim().is_empty());
+    // OIDC discovery: env vars take precedence, fallback to persisted settings
+    let oidc_issuer = std::env::var("OIDC_ISSUER_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| settings.auth.oidc_issuer_url.clone());
+
+    let oidc_client_id = std::env::var("OIDC_CLIENT_ID")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| settings.auth.oidc_client_id.clone());
+
+    let oidc_client_secret = std::env::var("OIDC_CLIENT_SECRET")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| settings.auth.oidc_client_secret.clone());
+
+    let oidc_redirect_url = std::env::var("OIDC_REDIRECT_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| settings.auth.oidc_redirect_url.clone());
 
     let oidc_config = if let (Some(issuer), Some(client_id), Some(client_secret)) =
         (oidc_issuer, oidc_client_id, oidc_client_secret)
@@ -93,14 +127,20 @@ async fn main() {
         None
     };
 
-    let cookie_key = auth::derive_cookie_key(env::var("SESSION_SECRET").ok());
+    let cookie_key = auth::derive_cookie_key(std::env::var("SESSION_SECRET").ok());
 
-    let state = Arc::new(AppState {
+    let state_inner = AppStateInner {
         root_dir: root_dir.clone(),
         password: password.clone(),
         oidc: oidc_config.clone(),
         cookie_key,
         http_client,
+        settings,
+        port,
+    };
+
+    let state = Arc::new(AppState {
+        inner: RwLock::new(state_inner),
     });
 
     info!("--------------------------------------------------");
@@ -124,6 +164,12 @@ async fn main() {
         .route("/oidc/login", get(auth::auth_oidc_login_handler))
         .route("/oidc/callback", get(auth::auth_oidc_callback_handler));
 
+    let admin_routes = Router::new()
+        .route("/settings", get(auth::admin_get_settings_handler))
+        .route("/oidc", post(auth::admin_update_oidc_handler))
+        .route("/password", post(auth::admin_update_password_handler))
+        .route("/preferences", post(auth::admin_update_preferences_handler));
+
     let file_routes = Router::new()
         .route("/files", get(files::list_files))
         .route(
@@ -139,6 +185,7 @@ async fn main() {
 
     let app = Router::new()
         .nest("/api/auth", auth_routes)
+        .nest("/api/admin", admin_routes)
         .nest("/api", file_routes)
         .fallback(serve_embedded_asset)
         .layer(middleware::from_fn_with_state(

@@ -18,13 +18,13 @@ export function Breadcrumbs({
   const parts = path ? path.split('/').filter(Boolean) : [];
 
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-900/50 px-3.5 py-2.5 rounded-xl border border-zinc-800/80">
-      <nav className="flex flex-wrap items-center gap-1 text-sm font-medium text-zinc-400">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-theme-surface/70 px-3.5 py-2.5 rounded-xl border border-theme-border backdrop-blur-sm">
+      <nav className="flex flex-wrap items-center gap-1 text-sm font-medium text-theme-text-muted">
         <button
           onClick={() => onNavigate('')}
-          className="inline-flex items-center gap-1.5 hover:text-zinc-100 transition px-1.5 py-0.5 rounded-md hover:bg-zinc-800/60"
+          className="inline-flex items-center gap-1.5 hover:text-theme-text transition px-1.5 py-0.5 rounded-md hover:bg-theme-muted"
         >
-          <Home className="w-4 h-4 text-blue-400" />
+          <Home className="w-4 h-4 text-theme-accent" />
           <span>root</span>
         </button>
 
@@ -34,13 +34,13 @@ export function Breadcrumbs({
 
           return (
             <div key={targetPath} className="flex items-center gap-1">
-              <ChevronRight className="w-4 h-4 text-zinc-600" />
+              <ChevronRight className="w-4 h-4 text-theme-text-muted/60" />
               <button
                 onClick={() => onNavigate(targetPath)}
                 className={`px-1.5 py-0.5 rounded-md transition ${
                   isLast
-                    ? 'text-zinc-100 font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60'
+                    ? 'text-theme-text font-semibold'
+                    : 'text-theme-text-muted hover:text-theme-text hover:bg-theme-muted'
                 }`}
               >
                 {segment}
@@ -50,16 +50,16 @@ export function Breadcrumbs({
         })}
       </nav>
 
-      <div className="flex items-center gap-3 self-end sm:self-auto text-xs text-zinc-400">
+      <div className="flex items-center gap-3 self-end sm:self-auto text-xs text-theme-text-muted">
         <span className="font-mono">
           {itemCount} {itemCount === 1 ? 'item' : 'items'}
         </span>
         <button
           onClick={onRefresh}
           title="Refresh"
-          className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition"
+          className="p-1.5 rounded-lg text-theme-text-muted hover:text-theme-text hover:bg-theme-muted transition"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-400' : ''}`} />
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-theme-accent' : ''}`} />
         </button>
       </div>
     </div>

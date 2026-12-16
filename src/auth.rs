@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tracing::error;
 
+use crate::config::save_settings;
 use crate::AppState;
 
 pub const SESSION_COOKIE: &str = "arkfs_session";
@@ -44,6 +45,9 @@ pub struct AuthConfigResponse {
     pub password_enabled: bool,
     pub authenticated: bool,
     pub username: Option<String>,
+    pub is_admin: bool,
+    pub default_theme: String,
+    pub default_layout: String,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +70,36 @@ struct TokenResponse {
     id_token: Option<String>,
     #[allow(dead_code)]
     token_type: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct AdminSettingsResponse {
+    pub oidc_issuer_url: Option<String>,
+    pub oidc_client_id: Option<String>,
+    pub oidc_redirect_url: Option<String>,
+    pub oidc_configured: bool,
+    pub password_configured: bool,
+    pub default_theme: String,
+    pub default_layout: String,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateOidcRequest {
+    pub issuer_url: String,
+    pub client_id: String,
+    pub client_secret: Option<String>,
+    pub redirect_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdatePasswordRequest {
+    pub new_password: String,
+}
+
+#[derive(Deserialize)]
+pub struct UpdatePreferencesRequest {
+    pub default_theme: Option<String>,
+    pub default_layout: Option<String>,
 }
 
 pub fn derive_cookie_key(secret: Option<String>) -> Key {
@@ -136,7 +170,13 @@ pub async fn auth_middleware(
 ) -> Response {
     let path = req.uri().path();
 
-    let auth_required = state.password.is_some() || state.oidc.is_some();
+    // Check if auth is configured
+    let state_lock = state.read().await;
+    let auth_required = state_lock.password.is_some() || state_lock.oidc.is_some();
+    let cookie_key = state_lock.cookie_key.clone();
+    let expected_password = state_lock.password.clone();
+    drop(state_lock);
+
     if !auth_required {
         return next.run(req).await;
     }
@@ -145,14 +185,14 @@ pub async fn auth_middleware(
         return next.run(req).await;
     }
 
-    let jar = SignedCookieJar::from_headers(&headers, state.cookie_key.clone());
+    let jar = SignedCookieJar::from_headers(&headers, cookie_key);
     if let Some(cookie) = jar.get(SESSION_COOKIE) {
         if !cookie.value().is_empty() {
             return next.run(req).await;
         }
     }
 
-    if let Some(expected_pass) = &state.password {
+    if let Some(expected_pass) = &expected_password {
         if let Some(auth_val) = headers.get("X-Password").and_then(|h| h.to_str().ok()) {
             if auth_val == expected_pass {
                 return next.run(req).await;
@@ -191,7 +231,8 @@ pub async fn auth_config_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> Json<AuthConfigResponse> {
-    let jar = SignedCookieJar::from_headers(&headers, state.cookie_key.clone());
+    let state_lock = state.read().await;
+    let jar = SignedCookieJar::from_headers(&headers, state_lock.cookie_key.clone());
     let mut authenticated = false;
     let mut username = None;
 
@@ -202,16 +243,23 @@ pub async fn auth_config_handler(
         }
     }
 
-    if state.password.is_none() && state.oidc.is_none() {
+    if state_lock.password.is_none() && state_lock.oidc.is_none() {
         authenticated = true;
         username = Some("public".to_string());
     }
 
+    let is_admin = authenticated;
+    let default_theme = state_lock.settings.default_theme.clone();
+    let default_layout = state_lock.settings.default_layout.clone();
+
     Json(AuthConfigResponse {
-        oidc_enabled: state.oidc.is_some(),
-        password_enabled: state.password.is_some(),
+        oidc_enabled: state_lock.oidc.is_some(),
+        password_enabled: state_lock.password.is_some(),
         authenticated,
         username,
+        is_admin,
+        default_theme,
+        default_layout,
     })
 }
 
@@ -220,13 +268,16 @@ pub async fn auth_login_password_handler(
     headers: HeaderMap,
     Json(payload): Json<LoginPasswordRequest>,
 ) -> Result<(SignedCookieJar, StatusCode), (StatusCode, &'static str)> {
-    let expected = state
+    let state_lock = state.read().await;
+    let expected = state_lock
         .password
-        .as_ref()
+        .clone()
         .ok_or((StatusCode::BAD_REQUEST, "Password auth not enabled"))?;
+    let cookie_key = state_lock.cookie_key.clone();
+    drop(state_lock);
 
-    if payload.password == *expected {
-        let jar = SignedCookieJar::from_headers(&headers, state.cookie_key.clone());
+    if payload.password == expected {
+        let jar = SignedCookieJar::from_headers(&headers, cookie_key);
         let mut cookie = Cookie::new(SESSION_COOKIE, "admin");
         cookie.set_path("/");
         cookie.set_http_only(true);
@@ -243,7 +294,10 @@ pub async fn auth_logout_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> (SignedCookieJar, StatusCode) {
-    let jar = SignedCookieJar::from_headers(&headers, state.cookie_key.clone());
+    let state_lock = state.read().await;
+    let jar = SignedCookieJar::from_headers(&headers, state_lock.cookie_key.clone());
+    drop(state_lock);
+
     let mut cookie = Cookie::new(SESSION_COOKIE, "");
     cookie.set_path("/");
     cookie.set_http_only(true);
@@ -258,10 +312,13 @@ pub async fn auth_oidc_login_handler(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> Result<(SignedCookieJar, Redirect), (StatusCode, &'static str)> {
-    let oidc = state
+    let state_lock = state.read().await;
+    let oidc = state_lock
         .oidc
-        .as_ref()
+        .clone()
         .ok_or((StatusCode::BAD_REQUEST, "OIDC not configured"))?;
+    let cookie_key = state_lock.cookie_key.clone();
+    drop(state_lock);
 
     let state_param = generate_random_token(32);
     let code_verifier = generate_random_token(48);
@@ -279,7 +336,7 @@ pub async fn auth_oidc_login_handler(
         urlencoding::encode(&code_challenge),
     );
 
-    let jar = SignedCookieJar::from_headers(&headers, state.cookie_key.clone());
+    let jar = SignedCookieJar::from_headers(&headers, cookie_key);
 
     let mut c_state = Cookie::new(OIDC_STATE_COOKIE, state_param);
     c_state.set_path("/");
@@ -304,10 +361,14 @@ pub async fn auth_oidc_callback_handler(
     headers: HeaderMap,
     Query(query): Query<OidcCallbackQuery>,
 ) -> Result<(SignedCookieJar, Redirect), Response> {
-    let oidc = match &state.oidc {
-        Some(o) => o,
+    let state_lock = state.read().await;
+    let oidc = match &state_lock.oidc {
+        Some(o) => o.clone(),
         None => return Err((StatusCode::BAD_REQUEST, "OIDC not configured").into_response()),
     };
+    let cookie_key = state_lock.cookie_key.clone();
+    let http_client = state_lock.http_client.clone();
+    drop(state_lock);
 
     if let Some(err) = query.error {
         let desc = query.error_description.unwrap_or_default();
@@ -327,7 +388,7 @@ pub async fn auth_oidc_callback_handler(
         None => return Err((StatusCode::BAD_REQUEST, "Missing OIDC state").into_response()),
     };
 
-    let jar = SignedCookieJar::from_headers(&headers, state.cookie_key.clone());
+    let jar = SignedCookieJar::from_headers(&headers, cookie_key);
 
     let cookie_state = jar.get(OIDC_STATE_COOKIE).map(|c| c.value().to_string());
     if cookie_state.as_deref() != Some(&query_state) {
@@ -348,8 +409,7 @@ pub async fn auth_oidc_callback_handler(
         ("code_verifier", &code_verifier),
     ];
 
-    let resp = match state
-        .http_client
+    let resp = match http_client
         .post(&oidc.discovery.token_endpoint)
         .form(&params)
         .send()
@@ -410,4 +470,144 @@ pub async fn auth_oidc_callback_handler(
         .add(sess_cookie);
 
     Ok((clean_jar, Redirect::to("/")))
+}
+
+// ---------------------------------------------------------------------
+// In-App Admin Dashboard Handlers
+// ---------------------------------------------------------------------
+
+pub async fn admin_get_settings_handler(
+    State(state): State<Arc<AppState>>,
+) -> Json<AdminSettingsResponse> {
+    let state_lock = state.read().await;
+    let settings = &state_lock.settings;
+
+    let oidc_issuer_url = settings
+        .auth
+        .oidc_issuer_url
+        .clone()
+        .or_else(|| state_lock.oidc.as_ref().map(|o| o.issuer_url.clone()));
+
+    let oidc_client_id = settings
+        .auth
+        .oidc_client_id
+        .clone()
+        .or_else(|| state_lock.oidc.as_ref().map(|o| o.client_id.clone()));
+
+    let oidc_redirect_url = settings
+        .auth
+        .oidc_redirect_url
+        .clone()
+        .or_else(|| state_lock.oidc.as_ref().map(|o| o.redirect_url.clone()));
+
+    Json(AdminSettingsResponse {
+        oidc_issuer_url,
+        oidc_client_id,
+        oidc_redirect_url,
+        oidc_configured: state_lock.oidc.is_some(),
+        password_configured: state_lock.password.is_some(),
+        default_theme: settings.default_theme.clone(),
+        default_layout: settings.default_layout.clone(),
+    })
+}
+
+pub async fn admin_update_oidc_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdateOidcRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let (http_client, port, root_dir) = {
+        let state_lock = state.read().await;
+        (state_lock.http_client.clone(), state_lock.port, state_lock.root_dir.clone())
+    };
+
+    let redirect_url = payload
+        .redirect_url
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("http://localhost:{}/api/auth/oidc/callback", port));
+
+    let client_secret = if let Some(s) = payload.client_secret.filter(|s| !s.trim().is_empty()) {
+        s
+    } else {
+        let state_lock = state.read().await;
+        state_lock
+            .oidc
+            .as_ref()
+            .map(|o| o.client_secret.clone())
+            .or_else(|| state_lock.settings.auth.oidc_client_secret.clone())
+            .ok_or((StatusCode::BAD_REQUEST, "Client Secret is required".to_string()))?
+    };
+
+    let discovered = discover_oidc(
+        &http_client,
+        &payload.issuer_url,
+        payload.client_id.clone(),
+        client_secret.clone(),
+        redirect_url.clone(),
+    )
+    .await
+    .ok_or((
+        StatusCode::BAD_REQUEST,
+        "Failed to discover OIDC provider. Please verify the Issuer URL.".to_string(),
+    ))?;
+
+    let mut state_lock = state.write().await;
+    state_lock.oidc = Some(discovered);
+    state_lock.settings.auth.oidc_issuer_url = Some(payload.issuer_url);
+    state_lock.settings.auth.oidc_client_id = Some(payload.client_id);
+    state_lock.settings.auth.oidc_client_secret = Some(client_secret);
+    state_lock.settings.auth.oidc_redirect_url = Some(redirect_url);
+
+    if let Err(e) = save_settings(&root_dir, &state_lock.settings).await {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to save settings: {}", e)));
+    }
+
+    Ok(StatusCode::OK)
+}
+
+pub async fn admin_update_password_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdatePasswordRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let root_dir = {
+        let state_lock = state.read().await;
+        state_lock.root_dir.clone()
+    };
+
+    let trimmed = payload.new_password.trim().to_string();
+    let mut state_lock = state.write().await;
+
+    if trimmed.is_empty() {
+        state_lock.password = None;
+        state_lock.settings.auth.admin_password = None;
+    } else {
+        state_lock.password = Some(trimmed.clone());
+        state_lock.settings.auth.admin_password = Some(trimmed);
+    }
+
+    if let Err(e) = save_settings(&root_dir, &state_lock.settings).await {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to save settings: {}", e)));
+    }
+
+    Ok(StatusCode::OK)
+}
+
+pub async fn admin_update_preferences_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdatePreferencesRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let mut state_lock = state.write().await;
+    let root_dir = state_lock.root_dir.clone();
+
+    if let Some(t) = payload.default_theme {
+        state_lock.settings.default_theme = t;
+    }
+    if let Some(l) = payload.default_layout {
+        state_lock.settings.default_layout = l;
+    }
+
+    if let Err(e) = save_settings(&root_dir, &state_lock.settings).await {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to save settings: {}", e)));
+    }
+
+    Ok(StatusCode::OK)
 }
