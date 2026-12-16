@@ -1,0 +1,8 @@
+.git
+target/
+data/
+web/node_modules/
+web/dist/
+.env
+.vscode/
+.idea/

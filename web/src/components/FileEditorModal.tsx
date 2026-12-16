@@ -11,7 +11,6 @@ import {
   Dialog,
   DialogHeader,
   Layout,
-  LayoutHeader,
   LayoutContent,
   HStack,
   VStack,
@@ -219,25 +218,23 @@ export function FileEditorModal({
       }}
       width="min(92vw, 1152px)"
       maxHeight="92vh"
-      padding={0}
       purpose="form"
     >
-      <Layout height="auto">
-        <LayoutHeader hasDivider>
+      <Layout
+        header={
           <DialogHeader
-            title={
-              <HStack gap={2} align="center">
-                <NavIcon icon={<FileCode2 className={stylex.props(styles.iconSm).className} />} />
-                <Text type="large">{filename}</Text>
-                <Badge label={language.toUpperCase()} />
-              </HStack>
+            startContent={
+              <NavIcon icon={<FileCode2 className={stylex.props(styles.iconSm).className} />} />
             }
+            title={filename}
             subtitle={filePath}
+            hasDivider
             onOpenChange={(open) => {
               if (!open) onClose();
             }}
             endContent={
               <HStack gap={2} align="center">
+                <Badge label={language.toUpperCase()} />
                 <Kbd keys="mod+s" />
                 <Button
                   size="sm"
@@ -257,50 +254,51 @@ export function FileEditorModal({
               </HStack>
             }
           />
-        </LayoutHeader>
-
-        <LayoutContent padding={0} isScrollable={false}>
-          <VStack gap={0}>
-            {error && <Banner status="error" title={error} container="section" />}
-            <VStack xstyle={styles.editorContainer}>
-              {loading ? (
-                <Center height="100%">
-                  <HStack gap={2} align="center">
-                    <Spinner size="sm" />
-                    <Text type="supporting">Loading file...</Text>
-                  </HStack>
-                </Center>
-              ) : (
-                <Editor
-                  height="100%"
-                  language={language}
-                  value={content}
-                  theme={activeTheme.type === 'dark' ? 'vs-dark' : 'vs'}
-                  onMount={handleEditorMount}
-                  onChange={(val) => {
-                    const next = val ?? '';
-                    setContent(next);
-                    contentRef.current = next;
-                  }}
-                  options={{
-                    fontFamily: "'JetBrains Mono', Consolas, monospace",
-                    fontSize: 13,
-                    lineHeight: 20,
-                    minimap: { enabled: true },
-                    scrollBeyondLastLine: false,
-                    wordWrap: 'on',
-                    automaticLayout: true,
-                    tabSize: 2,
-                    cursorBlinking: 'smooth',
-                    smoothScrolling: true,
-                    renderLineHighlight: 'all',
-                  }}
-                />
-              )}
+        }
+        content={
+          <LayoutContent padding={0} isScrollable={false}>
+            <VStack gap={0}>
+              {error && <Banner status="error" title={error} container="section" />}
+              <VStack xstyle={styles.editorContainer}>
+                {loading ? (
+                  <Center height="100%">
+                    <HStack gap={2} align="center">
+                      <Spinner size="sm" />
+                      <Text type="supporting">Loading file...</Text>
+                    </HStack>
+                  </Center>
+                ) : (
+                  <Editor
+                    height="100%"
+                    language={language}
+                    value={content}
+                    theme={activeTheme.type === 'dark' ? 'vs-dark' : 'vs'}
+                    onMount={handleEditorMount}
+                    onChange={(val) => {
+                      const next = val ?? '';
+                      setContent(next);
+                      contentRef.current = next;
+                    }}
+                    options={{
+                      fontFamily: "'JetBrains Mono', Consolas, monospace",
+                      fontSize: 13,
+                      lineHeight: 20,
+                      minimap: { enabled: true },
+                      scrollBeyondLastLine: false,
+                      wordWrap: 'on',
+                      automaticLayout: true,
+                      tabSize: 2,
+                      cursorBlinking: 'smooth',
+                      smoothScrolling: true,
+                      renderLineHighlight: 'all',
+                    }}
+                  />
+                )}
+              </VStack>
             </VStack>
-          </VStack>
-        </LayoutContent>
-      </Layout>
+          </LayoutContent>
+        }
+      />
     </Dialog>
   );
 }

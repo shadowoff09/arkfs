@@ -335,64 +335,64 @@ export function SettingsModal({
       }}
       width="min(92vw, 880px)"
       maxHeight="90vh"
-      padding={0}
       purpose="info"
     >
-      <Layout height="auto">
-        <LayoutHeader hasDivider>
-          <VStack gap={0}>
-            <DialogHeader
-              title={
-                <HStack gap={2} align="center">
-                  <NavIcon icon={<Sliders className={stylex.props(styles.iconSm).className} />} />
-                  <Text type="large">Settings & Administration</Text>
-                </HStack>
-              }
-              subtitle="Configure layout, visual themes, and security settings"
-              onOpenChange={(open) => {
-                if (!open) onClose();
-              }}
-            />
-
-            <TabList
-              value={activeTab}
-              onChange={(val) => setActiveTab(val as TabType)}
-              role="tablist"
-              edge="bleed"
-            >
-              <Tab
-                value="appearance"
-                label="Appearance & Theming"
-                panelId="settings-panel-appearance"
-                icon={<Palette className={stylex.props(styles.iconSm).className} />}
-              />
-              {isAdmin && (
-                <Tab
-                  value="oidc"
-                  label="SSO & OIDC Config"
-                  panelId="settings-panel-oidc"
-                  icon={<Shield className={stylex.props(styles.iconSm).className} />}
-                />
-              )}
-              {isAdmin && (
-                <Tab
-                  value="security"
-                  label="Admin Password"
-                  panelId="settings-panel-security"
-                  icon={<Key className={stylex.props(styles.iconSm).className} />}
-                />
-              )}
-              <Tab
-                value="about"
-                label="About ArkFS"
-                panelId="settings-panel-about"
-                icon={<FileCode className={stylex.props(styles.iconSm).className} />}
-              />
-            </TabList>
-          </VStack>
-        </LayoutHeader>
-
-        <LayoutContent padding={6}>
+      <Layout
+        header={
+          <DialogHeader
+            startContent={
+              <NavIcon icon={<Sliders className={stylex.props(styles.iconSm).className} />} />
+            }
+            title="Settings & Administration"
+            subtitle="Configure layout, visual themes, and security settings"
+            hasDivider
+            onOpenChange={(open) => {
+              if (!open) onClose();
+            }}
+          />
+        }
+        content={
+          <Layout
+            header={
+              <LayoutHeader paddingBlockEnd={0} hasDivider>
+                <TabList
+                  value={activeTab}
+                  onChange={(val) => setActiveTab(val as TabType)}
+                  role="tablist"
+                  edge="bleed"
+                >
+                  <Tab
+                    value="appearance"
+                    label="Appearance & Theming"
+                    panelId="settings-panel-appearance"
+                    icon={<Palette className={stylex.props(styles.iconSm).className} />}
+                  />
+                  {isAdmin && (
+                    <Tab
+                      value="oidc"
+                      label="SSO & OIDC Config"
+                      panelId="settings-panel-oidc"
+                      icon={<Shield className={stylex.props(styles.iconSm).className} />}
+                    />
+                  )}
+                  {isAdmin && (
+                    <Tab
+                      value="security"
+                      label="Admin Password"
+                      panelId="settings-panel-security"
+                      icon={<Key className={stylex.props(styles.iconSm).className} />}
+                    />
+                  )}
+                  <Tab
+                    value="about"
+                    label="About ArkFS"
+                    panelId="settings-panel-about"
+                    icon={<FileCode className={stylex.props(styles.iconSm).className} />}
+                  />
+                </TabList>
+              </LayoutHeader>
+            }
+            content={<LayoutContent padding={6}>
           {activeTab === 'appearance' && (
             <VStack gap={6} id="settings-panel-appearance">
               <VStack gap={3}>
@@ -707,7 +707,10 @@ export function SettingsModal({
             </VStack>
           )}
         </LayoutContent>
-      </Layout>
+          }
+        />
+        }
+      />
     </Dialog>
   );
 }

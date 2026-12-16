@@ -13,7 +13,6 @@ import {
   Dialog,
   DialogHeader,
   Layout,
-  LayoutHeader,
   LayoutContent,
   LayoutFooter,
   TextInput,
@@ -744,7 +743,6 @@ function ArkFSContent({
           if (!open) setPrompt(null);
         }}
         width={440}
-        padding={0}
         purpose="form"
       >
         {prompt && (
@@ -757,38 +755,44 @@ function ArkFSContent({
               cb(val);
             }}
           >
-            <Layout height="auto">
-              <LayoutHeader hasDivider>
+            <Layout
+              height="auto"
+              header={
                 <DialogHeader
                   title={prompt.title}
                   subtitle={prompt.description}
+                  hasDivider
                   onOpenChange={(open) => {
                     if (!open) setPrompt(null);
                   }}
                 />
-              </LayoutHeader>
-              <LayoutContent padding={5}>
-                <TextInput
-                  label={prompt.title}
-                  isLabelHidden
-                  value={promptValue}
-                  onChange={setPromptValue}
-                  hasAutoFocus
-                />
-              </LayoutContent>
-              <LayoutFooter hasDivider>
-                <HStack justify="end" gap={2} width="100%">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    label="Cancel"
-                    onClick={() => setPrompt(null)}
+              }
+              content={
+                <LayoutContent padding={5}>
+                  <TextInput
+                    label={prompt.title}
+                    isLabelHidden
+                    value={promptValue}
+                    onChange={setPromptValue}
+                    hasAutoFocus
                   />
-                  <Button type="submit" size="sm" variant="primary" label="Confirm" />
-                </HStack>
-              </LayoutFooter>
-            </Layout>
+                </LayoutContent>
+              }
+              footer={
+                <LayoutFooter hasDivider>
+                  <HStack justify="end" gap={2} width="100%">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      label="Cancel"
+                      onClick={() => setPrompt(null)}
+                    />
+                    <Button type="submit" size="sm" variant="primary" label="Confirm" />
+                  </HStack>
+                </LayoutFooter>
+              }
+            />
           </form>
         )}
       </Dialog>

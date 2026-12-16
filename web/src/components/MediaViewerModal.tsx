@@ -4,7 +4,6 @@ import {
   Dialog,
   DialogHeader,
   Layout,
-  LayoutHeader,
   LayoutContent,
   LayoutFooter,
   Lightbox,
@@ -180,33 +179,29 @@ export function MediaViewerModal({
       }}
       width={isPdf ? 'min(92vw, 1100px)' : 480}
       maxHeight="92vh"
-      padding={0}
       purpose="info"
     >
-      <Layout height="auto">
-        <LayoutHeader hasDivider>
+      <Layout
+        header={
           <DialogHeader
-            title={
-              <HStack gap={2} align="center">
-                <NavIcon
-                  icon={
-                    isAudio ? (
-                      <Music className={stylex.props(styles.iconSm).className} />
-                    ) : (
-                      <FileText className={stylex.props(styles.iconSm).className} />
-                    )
-                  }
-                />
-                <Text type="large" maxLines={1}>
-                  {filename}
-                </Text>
-              </HStack>
+            startContent={
+              <NavIcon
+                icon={
+                  isAudio ? (
+                    <Music className={stylex.props(styles.iconSm).className} />
+                  ) : (
+                    <FileText className={stylex.props(styles.iconSm).className} />
+                  )
+                }
+              />
             }
+            title={filename}
             subtitle={
               mediaSiblings.length > 1
                 ? `${currentIndex + 1} of ${mediaSiblings.length}`
                 : undefined
             }
+            hasDivider
             onOpenChange={(open) => {
               if (!open) onClose();
             }}
@@ -244,9 +239,9 @@ export function MediaViewerModal({
               </HStack>
             }
           />
-        </LayoutHeader>
-
-        <LayoutContent padding={isPdf ? 0 : 6}>
+        }
+        content={
+          <LayoutContent padding={isPdf ? 0 : 6}>
           {isAudio && (
             <Center>
               <Card width="100%" padding={5}>
@@ -270,15 +265,17 @@ export function MediaViewerModal({
               className={stylex.props(styles.pdfFrame).className}
             />
           )}
-        </LayoutContent>
-
-        <LayoutFooter hasDivider>
-          <HStack justify="between" align="center" width="100%">
-            <Text type="supporting">Use Left/Right arrow keys to navigate media files</Text>
-            <Text type="supporting">Esc to close</Text>
-          </HStack>
-        </LayoutFooter>
-      </Layout>
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter hasDivider>
+            <HStack justify="between" align="center" width="100%">
+              <Text type="supporting">Use Left/Right arrow keys to navigate media files</Text>
+              <Text type="supporting">Esc to close</Text>
+            </HStack>
+          </LayoutFooter>
+        }
+      />
     </Dialog>
   );
 }

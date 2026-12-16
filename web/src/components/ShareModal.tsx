@@ -4,14 +4,12 @@ import {
   Dialog,
   DialogHeader,
   Layout,
-  LayoutHeader,
   LayoutContent,
   Card,
   VStack,
   HStack,
   Grid,
   Heading,
-  Text,
   TextInput,
   Selector,
   Button,
@@ -142,26 +140,24 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
       }}
       width={600}
       maxHeight="85vh"
-      padding={0}
       purpose="info"
     >
-      <Layout height="auto">
-        <LayoutHeader hasDivider>
+      <Layout
+        header={
           <DialogHeader
-            title={
-              <HStack gap={2} align="center">
-                <NavIcon icon={<Share2 className={stylex.props(styles.iconSm).className} />} />
-                <Text type="large">Public Share Links</Text>
-              </HStack>
+            startContent={
+              <NavIcon icon={<Share2 className={stylex.props(styles.iconSm).className} />} />
             }
+            title="Public Share Links"
             subtitle="Create temporary direct download links for external users"
+            hasDivider
             onOpenChange={(open) => {
               if (!open) onClose();
             }}
           />
-        </LayoutHeader>
-
-        <LayoutContent padding={5}>
+        }
+        content={
+          <LayoutContent padding={5}>
           <VStack gap={5}>
             <Card padding={4}>
               <form onSubmit={handleCreateShare}>
@@ -281,8 +277,9 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
               )}
             </VStack>
           </VStack>
-        </LayoutContent>
-      </Layout>
+          </LayoutContent>
+        }
+      />
     </Dialog>
   );
 }

@@ -4,7 +4,6 @@ import {
   Dialog,
   DialogHeader,
   Layout,
-  LayoutHeader,
   LayoutContent,
   LayoutFooter,
   Card,
@@ -102,28 +101,24 @@ export function FilePropertiesModal({
       }}
       width={540}
       maxHeight="85vh"
-      padding={0}
       purpose="info"
     >
-      <Layout height="auto">
-        <LayoutHeader hasDivider>
+      <Layout
+        header={
           <DialogHeader
-            title={
-              <HStack gap={2} align="center">
-                <NavIcon icon={<FileText className={stylex.props(styles.iconSm).className} />} />
-                <Text type="large" maxLines={1}>
-                  {filename}
-                </Text>
-              </HStack>
+            startContent={
+              <NavIcon icon={<FileText className={stylex.props(styles.iconSm).className} />} />
             }
+            title={filename}
             subtitle={path}
+            hasDivider
             onOpenChange={(open) => {
               if (!open) onClose();
             }}
           />
-        </LayoutHeader>
-
-        <LayoutContent padding={5}>
+        }
+        content={
+          <LayoutContent padding={5}>
           {loading ? (
             <Center padding={8}>
               <HStack gap={2} align="center">
@@ -235,32 +230,34 @@ export function FilePropertiesModal({
           ) : (
             <Banner status="error" title="Failed to load file properties." />
           )}
-        </LayoutContent>
-
-        {info && !info.is_dir && (
-          <LayoutFooter hasDivider>
-            <HStack justify="end" gap={2} width="100%">
-              <Button
-                size="sm"
-                variant="secondary"
-                label="Share Link"
-                icon={<Share2 className={stylex.props(styles.iconXs).className} />}
-                onClick={() => {
-                  onClose();
-                  onOpenShare(path);
-                }}
-              />
-              <Button
-                size="sm"
-                variant="primary"
-                label="Download File"
-                href={`/api/download?path=${encodeURIComponent(path)}`}
-                icon={<Download className={stylex.props(styles.iconXs).className} />}
-              />
-            </HStack>
-          </LayoutFooter>
-        )}
-      </Layout>
+          </LayoutContent>
+        }
+        footer={
+          info && !info.is_dir ? (
+            <LayoutFooter hasDivider>
+              <HStack justify="end" gap={2} width="100%">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  label="Share Link"
+                  icon={<Share2 className={stylex.props(styles.iconXs).className} />}
+                  onClick={() => {
+                    onClose();
+                    onOpenShare(path);
+                  }}
+                />
+                <Button
+                  size="sm"
+                  variant="primary"
+                  label="Download File"
+                  href={`/api/download?path=${encodeURIComponent(path)}`}
+                  icon={<Download className={stylex.props(styles.iconXs).className} />}
+                />
+              </HStack>
+            </LayoutFooter>
+          ) : undefined
+        }
+      />
     </Dialog>
   );
 }
