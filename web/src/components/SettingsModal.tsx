@@ -27,6 +27,7 @@ import {
   MetadataListItem,
   NavIcon,
   Theme,
+  CodeBlock,
 } from '@astryxdesign/core';
 import { colorVars, radiusVars, spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import {
@@ -36,13 +37,13 @@ import {
   Key,
   Upload,
   Trash2,
-  ExternalLink,
   Eye,
   EyeOff,
   LayoutList,
   LayoutGrid,
   ListFilter,
   FileCode,
+  RefreshCw,
 } from 'lucide-react';
 import type { AdminSettings, CustomThemeDefinition, ExplorerLayout } from '../types';
 import {
@@ -142,6 +143,29 @@ const LAYOUT_OPTIONS: Array<{
   },
 ];
 
+const CURRENT_VERSION = 'v0.3.0';
+const GITHUB_REPO_URL = 'https://github.com/shadowoff09/arkfs';
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/shadowoff09/arkfs/releases/latest';
+
+function parseSemver(v: string): number[] {
+  const cleaned = v.replace(/^v/i, '').trim();
+  const parts = cleaned.split(/[-+.]/).map((p) => parseInt(p, 10));
+  return parts.filter((n) => !isNaN(n));
+}
+
+function isNewerVersion(latest: string, current: string): boolean {
+  const l = parseSemver(latest);
+  const c = parseSemver(current);
+  const maxLen = Math.max(l.length, c.length);
+  for (let i = 0; i < maxLen; i++) {
+    const lNum = l[i] ?? 0;
+    const cNum = c[i] ?? 0;
+    if (lNum > cNum) return true;
+    if (lNum < cNum) return false;
+  }
+  return false;
+}
+
 export function SettingsModal({
   isOpen,
   onClose,
@@ -175,6 +199,72 @@ export function SettingsModal({
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
+
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+  const [releaseDate, setReleaseDate] = useState<string | null>(null);
+  const [releaseUrl, setReleaseUrl] = useState<string>(GITHUB_REPO_URL);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<{
+    type: 'available' | 'latest' | 'error';
+    message: string;
+  } | null>(null);
+  const hasAutoCheckedUpdate = useRef(false);
+
+  const checkForUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      const res = await fetch(GITHUB_RELEASES_API);
+      if (res.status === 404) {
+        setLatestVersion(CURRENT_VERSION);
+        setReleaseDate(new Date().toLocaleString());
+        setReleaseUrl(GITHUB_REPO_URL);
+        setUpdateStatus({
+          type: 'latest',
+          message: 'ArkFS is up to date',
+        });
+      } else if (!res.ok) {
+        throw new Error(`GitHub check failed (${res.status})`);
+      } else {
+        const data = await res.json();
+        const tag = (data.tag_name || '').trim();
+        const latest = tag || CURRENT_VERSION;
+        setLatestVersion(latest);
+        if (data.published_at) {
+          setReleaseDate(new Date(data.published_at).toLocaleString());
+        } else {
+          setReleaseDate(new Date().toLocaleString());
+        }
+        if (data.html_url) {
+          setReleaseUrl(data.html_url);
+        }
+        if (isNewerVersion(latest, CURRENT_VERSION)) {
+          setUpdateStatus({
+            type: 'available',
+            message: `${latest} is available`,
+          });
+        } else {
+          setUpdateStatus({
+            type: 'latest',
+            message: 'ArkFS is up to date',
+          });
+        }
+      }
+    } catch {
+      setUpdateStatus({
+        type: 'error',
+        message: 'Could not connect to GitHub to check for updates',
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'about' && !hasAutoCheckedUpdate.current) {
+      hasAutoCheckedUpdate.current = true;
+      checkForUpdates();
+    }
+  }, [isOpen, activeTab]);
 
   useEffect(() => {
     if (isOpen) {
@@ -667,17 +757,86 @@ export function SettingsModal({
           )}
 
           {activeTab === 'about' && (
-            <VStack gap={4} id="settings-panel-about">
+            <VStack gap={5} id="settings-panel-about">
+              <VStack gap={1}>
+                <Heading level={3}>Version & updates</Heading>
+                <Text type="supporting">
+                  Check the running version and update online from GitHub releases
+                </Text>
+              </VStack>
+
+              <Card padding={5}>
+                <VStack gap={4}>
+                  <Grid columns={{ minWidth: 200 }} gap={4}>
+                    <VStack gap={1}>
+                      <Text type="supporting">Current version</Text>
+                      <Text size="2xl" weight="bold">
+                        {CURRENT_VERSION}
+                      </Text>
+                    </VStack>
+
+                    <VStack gap={1}>
+                      <Text type="supporting">Latest version</Text>
+                      <Text size="2xl" weight="bold">
+                        {latestVersion || '—'}
+                      </Text>
+                      {releaseDate && <Text type="supporting">{releaseDate}</Text>}
+                    </VStack>
+                  </Grid>
+
+                  {checkingUpdate ? (
+                    <Text type="supporting">Checking for updates...</Text>
+                  ) : updateStatus ? (
+                    <Text
+                      color={updateStatus.type === 'available' ? 'accent' : 'secondary'}
+                      weight={updateStatus.type === 'available' ? 'medium' : 'normal'}
+                    >
+                      {updateStatus.message}
+                    </Text>
+                  ) : null}
+
+                  <HStack gap={3} align="center">
+                    <Button
+                      label="Check for updates"
+                      variant="secondary"
+                      icon={<RefreshCw className={stylex.props(styles.iconSm).className} />}
+                      isLoading={checkingUpdate}
+                      onClick={checkForUpdates}
+                    />
+                    <Link
+                      href={releaseUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      isExternalLink
+                    >
+                      View on GitHub
+                    </Link>
+                  </HStack>
+
+                  <VStack gap={2}>
+                    <Text type="supporting">
+                      Container deployments update with the image. Run this in the directory with docker-compose.yml:
+                    </Text>
+                    <CodeBlock
+                      code="docker compose pull && docker compose up -d"
+                      language="bash"
+                      hasLanguageLabel={false}
+                      width="100%"
+                    />
+                  </VStack>
+                </VStack>
+              </Card>
+
               <Card padding={4}>
                 <VStack gap={3}>
-                  <Heading level={3}>ArkFS</Heading>
+                  <Heading level={4}>About ArkFS</Heading>
                   <Text type="supporting">
                     Lightweight, single-binary personal file browser and editor with zero external
                     runtime dependencies.
                   </Text>
                   <MetadataList columns={2}>
                     <MetadataListItem label="Version">
-                      <Text type="code">v0.3.0</Text>
+                      <Text type="code">{CURRENT_VERSION}</Text>
                     </MetadataListItem>
                     <MetadataListItem label="Backend">
                       <Text type="code">Rust (Axum + Tokio)</Text>
@@ -691,19 +850,6 @@ export function SettingsModal({
                   </MetadataList>
                 </VStack>
               </Card>
-
-              <HStack>
-                <Link
-                  href="https://github.com/shadowoff09/arkfs"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <HStack gap={1.5} align="center">
-                    <Text type="label">GitHub Repository</Text>
-                    <ExternalLink className={stylex.props(styles.iconXs).className} />
-                  </HStack>
-                </Link>
-              </HStack>
             </VStack>
           )}
         </LayoutContent>
