@@ -144,7 +144,7 @@ async fn main() {
     });
 
     info!("--------------------------------------------------");
-    info!("ArkFS File Browser");
+    info!("ArkFS File Browser v{}", env!("CARGO_PKG_VERSION"));
     info!("Root directory: {}", root_dir.display());
     info!(
         "Password auth:  {}",

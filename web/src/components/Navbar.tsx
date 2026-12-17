@@ -75,7 +75,7 @@ export const Navbar = memo(function Navbar({
         <TopNavHeading
           logo={<NavIcon icon={<Folder className={stylex.props(styles.iconSm).className} />} />}
           heading="ArkFS"
-          subheading="v0.3"
+          subheading={__APP_VERSION__}
         />
       }
       startContent={

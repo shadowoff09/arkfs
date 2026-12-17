@@ -143,7 +143,7 @@ const LAYOUT_OPTIONS: Array<{
   },
 ];
 
-const CURRENT_VERSION = 'v0.3.0';
+const CURRENT_VERSION = __APP_VERSION__;
 const GITHUB_REPO_URL = 'https://github.com/shadowoff09/arkfs';
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/shadowoff09/arkfs/releases/latest';
 
