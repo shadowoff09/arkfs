@@ -21,6 +21,26 @@ export function formatDate(timestamp: number | null, includeSeconds = false): st
   })}`;
 }
 
+export function formatRelativeTime(timestamp: number | null): string {
+  if (!timestamp) return '-';
+  const now = Math.floor(Date.now() / 1000);
+  const diff = now - timestamp;
+  if (diff < 0) return 'in the future';
+  if (diff < 5) return 'just now';
+  if (diff < 60) return `${diff}s ago`;
+  const mins = Math.floor(diff / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  const years = Math.floor(days / 365);
+  return `${years}y ago`;
+}
+
 export function isArchiveFile(name: string): boolean {
   const lower = name.toLowerCase();
   return (

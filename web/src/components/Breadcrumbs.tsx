@@ -1,59 +1,130 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
-  Card,
   HStack,
   Breadcrumbs as AstryxBreadcrumbs,
   BreadcrumbItem,
   Text,
-  ProgressBar,
   IconButton,
-  Tooltip,
+  Divider,
 } from '@astryxdesign/core';
-import { spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
-import { Home, RefreshCw, HardDrive } from 'lucide-react';
-import type { SystemMetrics } from '../types';
-import { formatGigabytes } from '../utils/format';
+import {
+  borderVars,
+  colorVars,
+  spacingVars,
+} from '@astryxdesign/core/theme/tokens.stylex';
+import {
+  Home,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUp,
+  Copy,
+  Check,
+} from 'lucide-react';
 
 interface BreadcrumbsProps {
   path: string;
-  itemCount: number;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onGoBack: () => void;
+  onGoForward: () => void;
+  onGoUp: () => void;
   onNavigate: (path: string) => void;
   onRefresh: () => void;
   loading: boolean;
-  metrics?: SystemMetrics | null;
 }
 
 const styles = stylex.create({
+  container: {
+    width: '100%',
+    paddingInline: spacingVars['--spacing-3'],
+    paddingBlock: spacingVars['--spacing-1-5'],
+    backgroundColor: colorVars['--color-background-surface'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+  },
   iconSm: {
     width: 14,
     height: 14,
   },
-  progressWrap: {
-    width: spacingVars['--spacing-12'],
+  iconXs: {
+    width: 12,
+    height: 12,
+  },
+  divider: {
+    height: spacingVars['--spacing-4'],
+  },
+  pathWrap: {
+    flex: 1,
+    minWidth: '10rem',
+    overflow: 'hidden',
   },
 });
 
 export const Breadcrumbs = memo(function Breadcrumbs({
   path,
-  itemCount,
+  canGoBack,
+  canGoForward,
+  onGoBack,
+  onGoForward,
+  onGoUp,
   onNavigate,
   onRefresh,
   loading,
-  metrics,
 }: BreadcrumbsProps) {
+  const [copied, setCopied] = useState(false);
   const parts = path ? path.split('/').filter(Boolean) : [];
 
-  const progressVariant =
-    metrics && metrics.used_percent > 90
-      ? 'error'
-      : metrics && metrics.used_percent > 75
-      ? 'warning'
-      : 'accent';
+  const handleCopyPath = () => {
+    const full = `/${path}`;
+    navigator.clipboard.writeText(full).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
 
   return (
-    <Card padding={3}>
-      <HStack justify="between" align="center" gap={3} wrap="wrap">
+    <HStack
+      justify="between"
+      align="center"
+      gap={2}
+      xstyle={styles.container}
+    >
+      <HStack gap={1} align="center" xstyle={styles.pathWrap}>
+        <HStack gap={0.5} align="center">
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label="Back"
+            tooltip="Back (Alt+Left)"
+            isDisabled={!canGoBack}
+            icon={<ChevronLeft className={stylex.props(styles.iconSm).className} />}
+            onClick={onGoBack}
+          />
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label="Forward"
+            tooltip="Forward (Alt+Right)"
+            isDisabled={!canGoForward}
+            icon={<ChevronRight className={stylex.props(styles.iconSm).className} />}
+            onClick={onGoForward}
+          />
+          <IconButton
+            size="sm"
+            variant="ghost"
+            label="Up"
+            tooltip="Up to parent directory"
+            isDisabled={parts.length === 0}
+            icon={<ArrowUp className={stylex.props(styles.iconSm).className} />}
+            onClick={onGoUp}
+          />
+        </HStack>
+
+        <Divider orientation="vertical" xstyle={styles.divider} />
+
         <AstryxBreadcrumbs label="Current directory">
           <BreadcrumbItem
             onClick={() => onNavigate('')}
@@ -61,7 +132,7 @@ export const Breadcrumbs = memo(function Breadcrumbs({
           >
             <HStack gap={1} align="center">
               <Home className={stylex.props(styles.iconSm).className} />
-              <Text type="label">root</Text>
+              <Text type="code">root</Text>
             </HStack>
           </BreadcrumbItem>
 
@@ -74,50 +145,37 @@ export const Breadcrumbs = memo(function Breadcrumbs({
                 onClick={() => onNavigate(targetPath)}
                 isCurrent={isLast}
               >
-                {segment}
+                <Text type="code">{segment}</Text>
               </BreadcrumbItem>
             );
           })}
         </AstryxBreadcrumbs>
 
-        <HStack gap={4} align="center">
-          {metrics && metrics.total_space > 0 && (
-            <Tooltip
-              content={`Storage: ${formatGigabytes(metrics.used_space)} used of ${formatGigabytes(metrics.total_space)} (${metrics.used_percent}%)`}
-            >
-              <HStack gap={2} align="center">
-                <HardDrive className={stylex.props(styles.iconSm).className} />
-                <Text type="supporting" hasTabularNumbers>
-                  {formatGigabytes(metrics.used_space)} / {formatGigabytes(metrics.total_space)}
-                </Text>
-                <ProgressBar
-                  label="Storage usage"
-                  isLabelHidden
-                  value={Math.min(100, metrics.used_percent)}
-                  max={100}
-                  variant={progressVariant}
-                  xstyle={styles.progressWrap}
-                />
-              </HStack>
-            </Tooltip>
-          )}
-
-          <HStack gap={2} align="center">
-            <Text type="supporting" hasTabularNumbers>
-              {itemCount} {itemCount === 1 ? 'item' : 'items'}
-            </Text>
-            <IconButton
-              variant="ghost"
-              size="sm"
-              label="Refresh folder"
-              tooltip="Refresh"
-              isLoading={loading}
-              icon={<RefreshCw className={stylex.props(styles.iconSm).className} />}
-              onClick={onRefresh}
-            />
-          </HStack>
-        </HStack>
+        <IconButton
+          size="sm"
+          variant="ghost"
+          label="Copy full path"
+          tooltip={copied ? 'Copied to clipboard!' : 'Copy path'}
+          icon={
+            copied ? (
+              <Check className={stylex.props(styles.iconXs).className} />
+            ) : (
+              <Copy className={stylex.props(styles.iconXs).className} />
+            )
+          }
+          onClick={handleCopyPath}
+        />
       </HStack>
-    </Card>
+
+      <IconButton
+        variant="ghost"
+        size="sm"
+        label="Refresh folder"
+        tooltip="Refresh"
+        isLoading={loading}
+        icon={<RefreshCw className={stylex.props(styles.iconSm).className} />}
+        onClick={onRefresh}
+      />
+    </HStack>
   );
 });

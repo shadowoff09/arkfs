@@ -26,6 +26,8 @@ export interface UploadTask {
   progress: number;
   status: 'uploading' | 'done' | 'error';
   error?: string;
+  loadedBytes?: number;
+  totalBytes?: number;
 }
 
 export type ExplorerLayout = 'table' | 'grid' | 'compact';
@@ -66,6 +68,7 @@ export interface CustomThemeDefinition {
   id: string;
   name: string;
   type: 'dark' | 'light';
+  astryxThemeKey?: 'y2k';
   appColors: {
     bgApp: string;
     bgSurface: string;

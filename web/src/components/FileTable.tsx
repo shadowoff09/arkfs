@@ -1,7 +1,6 @@
 import { memo, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
-  Card,
   Layout,
   LayoutHeader,
   LayoutContent,
@@ -16,7 +15,6 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   Table,
-  TableSelectionToolbar,
   useTableSelectionState,
   useTableSelection,
   useTableSortableState,
@@ -29,10 +27,21 @@ import {
   Item,
   EmptyState,
   Divider,
+  Tooltip,
+  MoreMenu,
+  ContextMenu,
+  type ContextMenuOption,
+  type DropdownMenuOption,
   type TableColumn,
 } from '@astryxdesign/core';
+import { useMediaQuery } from '@astryxdesign/core/hooks';
 import {
-  ArrowLeft,
+  borderVars,
+  colorVars,
+  radiusVars,
+  spacingVars,
+} from '@astryxdesign/core/theme/tokens.stylex';
+import {
   Download,
   Pencil,
   Trash2,
@@ -43,13 +52,21 @@ import {
   FileArchive,
   Info,
   Share2,
-  Archive,
   Search,
-  FolderInput,
+  CheckSquare,
+  Square,
+  Folder,
+  FileText,
+  FilePlus,
+  FolderPlus,
+  Upload,
+  RefreshCw,
+  Copy,
 } from 'lucide-react';
 import type { ExplorerLayout, FileItem } from '../types';
-import { FileIcon } from './FileIcon';
-import { formatBytes, formatDate, isArchiveFile } from '../utils/format';
+import { FileIcon, getFileCategory, getFileExtensionTag } from './FileIcon';
+import { formatBytes, formatDate, formatRelativeTime, isArchiveFile } from '../utils/format';
+import { SelectionDock } from './SelectionDock';
 
 interface FileTableProps {
   currentPath: string;
@@ -58,6 +75,10 @@ interface FileTableProps {
   onChangeLayout: (layout: ExplorerLayout) => void;
   onNavigate: (path: string) => void;
   onOpenFile: (path: string) => void;
+  onNewFile: () => void;
+  onNewFolder: () => void;
+  onTriggerUpload: () => void;
+  onRefresh: () => void;
   onRename: (itemPath: string, currentName: string) => void;
   onDelete: (itemPath: string, name: string) => void;
   onOpenProperties: (path: string) => void;
@@ -77,26 +98,95 @@ interface FileRow extends Record<string, unknown> {
   size: number;
   modified: number | null;
   isArchive: boolean;
+  category: string;
+  extensionTag: string;
 }
 
 const styles = stylex.create({
+  root: {
+    width: '100%',
+    flex: 1,
+    minHeight: 0,
+    backgroundColor: colorVars['--color-background-surface'],
+    overflow: 'hidden',
+  },
+  innerLayout: {
+    marginInlineStart: 0,
+    marginInlineEnd: 0,
+    marginBlockStart: 0,
+    marginBlockEnd: 0,
+    width: '100%',
+    height: '100%',
+    flex: 1,
+    minHeight: 0,
+  },
+  toolbar: {
+    paddingInline: spacingVars['--spacing-3'],
+    paddingBlock: spacingVars['--spacing-2'],
+    backgroundColor: colorVars['--color-background-muted'],
+    borderBottomWidth: borderVars['--border-width'],
+    borderBottomStyle: 'solid',
+    borderBottomColor: colorVars['--color-border'],
+  },
   iconSm: {
     width: 15,
     height: 15,
   },
   iconXs: {
-    width: 14,
-    height: 14,
+    width: 13,
+    height: 13,
   },
   searchWrap: {
     flex: 1,
     minWidth: '12rem',
-    maxWidth: '22rem',
+    maxWidth: '24rem',
   },
   divider: {
-    height: '1rem',
+    height: spacingVars['--spacing-4'],
+  },
+  kindBadge: {
+    height: spacingVars['--spacing-4'],
+    paddingInline: spacingVars['--spacing-1-5'],
+    paddingBlock: 0,
+    fontSize: '0.6875rem',
+    lineHeight: '1',
   },
   compactItem: {
+    width: '100%',
+  },
+  gridCard: {
+    width: '100%',
+    height: '100%',
+    borderWidth: borderVars['--border-width'],
+    borderStyle: 'solid',
+    borderColor: colorVars['--color-border'],
+    borderRadius: radiusVars['--radius-element'],
+    transitionProperty: 'border-color, background-color',
+    transitionDuration: '150ms',
+  },
+  gridCardSelected: {
+    borderColor: colorVars['--color-accent'],
+    backgroundColor: colorVars['--color-accent-muted'],
+  },
+  sectionHeader: {
+    paddingInline: spacingVars['--spacing-2'],
+    paddingBlock: spacingVars['--spacing-1'],
+  },
+  cardName: {
+    width: '100%',
+    textAlign: 'center',
+    wordBreak: 'break-word',
+  },
+  cardHeaderRow: {
+    width: '100%',
+  },
+  contextTriggerFull: {
+    width: '100%',
+    minHeight: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  contextTriggerRow: {
     width: '100%',
   },
 });
@@ -178,6 +268,87 @@ const RowActions = memo(function RowActions({
   );
 });
 
+function buildItemContextMenu(
+  row: FileRow,
+  {
+    onOpen,
+    onExtractArchive,
+    onOpenShare,
+    onOpenProperties,
+    onRename,
+    onDelete,
+  }: {
+    onOpen: (row: FileRow) => void;
+    onExtractArchive: (path: string) => void;
+    onOpenShare: (path: string) => void;
+    onOpenProperties: (path: string) => void;
+    onRename: (path: string, name: string) => void;
+    onDelete: (path: string, name: string) => void;
+  }
+): ContextMenuOption[] {
+  const items: ContextMenuOption[] = [
+    {
+      id: 'open',
+      label: row.is_dir ? 'Open folder' : 'Open file',
+      icon: row.is_dir ? FolderOpen : FileText,
+      onClick: () => onOpen(row),
+    },
+  ];
+  if (row.isArchive) {
+    items.push({
+      id: 'extract',
+      label: 'Extract here',
+      icon: FileArchive,
+      onClick: () => onExtractArchive(row.itemPath),
+    });
+  }
+  if (!row.is_dir) {
+    items.push(
+      {
+        id: 'share',
+        label: 'Share link',
+        icon: Share2,
+        onClick: () => onOpenShare(row.itemPath),
+      },
+      {
+        id: 'download',
+        label: 'Download',
+        icon: Download,
+        href: `/api/download?path=${encodeURIComponent(row.itemPath)}`,
+      }
+    );
+  }
+  items.push(
+    {
+      id: 'copy-path',
+      label: 'Copy path',
+      icon: Copy,
+      onClick: () => navigator.clipboard.writeText(`/${row.itemPath}`),
+    },
+    {
+      id: 'properties',
+      label: 'Properties',
+      icon: Info,
+      onClick: () => onOpenProperties(row.itemPath),
+    },
+    {
+      id: 'rename',
+      label: 'Rename / Move',
+      icon: Pencil,
+      onClick: () => onRename(row.itemPath, row.name),
+    },
+    { type: 'divider' },
+    {
+      id: 'delete',
+      label: 'Delete',
+      icon: Trash2,
+      variant: 'destructive',
+      onClick: () => onDelete(row.itemPath, row.name),
+    }
+  );
+  return items;
+}
+
 const GridFileCard = memo(function GridFileCard({
   row,
   isSelected,
@@ -199,41 +370,139 @@ const GridFileCard = memo(function GridFileCard({
   onRename: (path: string, name: string) => void;
   onDelete: (path: string, name: string) => void;
 }) {
+  const menuItems = useMemo<DropdownMenuOption[]>(() => {
+    const items: DropdownMenuOption[] = [];
+    if (row.isArchive) {
+      items.push({
+        label: 'Extract here',
+        icon: FileArchive,
+        onClick: () => onExtractArchive(row.itemPath),
+      });
+    }
+    if (!row.is_dir) {
+      items.push(
+        {
+          label: 'Share link',
+          icon: Share2,
+          onClick: () => onOpenShare(row.itemPath),
+        },
+        {
+          label: 'Download',
+          icon: Download,
+          href: `/api/download?path=${encodeURIComponent(row.itemPath)}`,
+        }
+      );
+    }
+    items.push(
+      {
+        label: 'Properties',
+        icon: Info,
+        onClick: () => onOpenProperties(row.itemPath),
+      },
+      {
+        label: 'Rename / Move',
+        icon: Pencil,
+        onClick: () => onRename(row.itemPath, row.name),
+      },
+      { type: 'divider' },
+      {
+        label: 'Delete',
+        icon: Trash2,
+        onClick: () => onDelete(row.itemPath, row.name),
+      }
+    );
+    return items;
+  }, [
+    row.isArchive,
+    row.is_dir,
+    row.itemPath,
+    row.name,
+    onExtractArchive,
+    onOpenShare,
+    onOpenProperties,
+    onRename,
+    onDelete,
+  ]);
+
+  const contextMenuItems = useMemo<ContextMenuOption[]>(
+    () =>
+      buildItemContextMenu(row, {
+        onOpen,
+        onExtractArchive,
+        onOpenShare,
+        onOpenProperties,
+        onRename,
+        onDelete,
+      }),
+    [row, onOpen, onExtractArchive, onOpenShare, onOpenProperties, onRename, onDelete]
+  );
+
   return (
-    <ClickableCard
-      padding={3}
-      variant={isSelected ? 'blue' : 'default'}
-      onClick={() => onOpen(row)}
-      label={`Open ${row.name}`}
+    <VStack
+      gap={0}
+      onContextMenu={(e: React.MouseEvent) => {
+        e.stopPropagation();
+      }}
     >
-      <VStack gap={2} align="center">
-        <HStack width="100%" justify="between" align="center">
-          <CheckboxInput
-            label={`Select ${row.name}`}
-            isLabelHidden
-            value={isSelected}
-            onChange={(checked) => onToggleSelect(row.itemPath, checked)}
-          />
-          <RowActions
-            row={row}
-            onExtractArchive={onExtractArchive}
-            onOpenShare={onOpenShare}
-            onOpenProperties={onOpenProperties}
-            onRename={onRename}
-            onDelete={onDelete}
-          />
-        </HStack>
+      <ContextMenu
+        items={contextMenuItems}
+        size="sm"
+        label={`Actions for ${row.name}`}
+      >
+      <ClickableCard
+        padding={3}
+        variant={isSelected ? 'blue' : 'default'}
+        onClick={() => onOpen(row)}
+        label={`Open ${row.name}`}
+        xstyle={[styles.gridCard, isSelected && styles.gridCardSelected]}
+      >
+        <VStack gap={2} align="center">
+          <HStack
+            justify="between"
+            align="center"
+            xstyle={styles.cardHeaderRow}
+          >
+            <CheckboxInput
+              label={`Select ${row.name}`}
+              isLabelHidden
+              value={isSelected}
+              onChange={(checked) => onToggleSelect(row.itemPath, checked)}
+            />
+            <MoreMenu
+              size="sm"
+              variant="ghost"
+              alignment="end"
+              label={`Actions for ${row.name}`}
+              items={menuItems}
+            />
+          </HStack>
 
-        <FileIcon isDir={row.is_dir} name={row.name} size="md" />
+          <FileIcon isDir={row.is_dir} name={row.name} size="md" />
 
-        <Text type="label" maxLines={1} justify="center">
-          {row.name}
-        </Text>
-        <Text type="supporting" hasTabularNumbers>
-          {row.is_dir ? 'Directory' : formatBytes(row.size)}
-        </Text>
-      </VStack>
-    </ClickableCard>
+          <VStack gap={0.5} align="center" xstyle={styles.cardName}>
+            <Tooltip content={row.name}>
+              <Text type="label" maxLines={1} justify="center">
+                {row.name}
+              </Text>
+            </Tooltip>
+
+            <HStack gap={1.5} align="center" justify="center">
+              <Badge
+                label={row.extensionTag}
+                variant="neutral"
+                xstyle={styles.kindBadge}
+              />
+              <Text type="supporting" hasTabularNumbers>
+                {row.is_dir
+                  ? formatRelativeTime(row.modified)
+                  : `${formatBytes(row.size)} · ${formatRelativeTime(row.modified)}`}
+              </Text>
+            </HStack>
+          </VStack>
+        </VStack>
+      </ClickableCard>
+    </ContextMenu>
+    </VStack>
   );
 });
 
@@ -244,6 +513,10 @@ export const FileTable = memo(function FileTable({
   onChangeLayout,
   onNavigate,
   onOpenFile,
+  onNewFile,
+  onNewFolder,
+  onTriggerUpload,
+  onRefresh,
   onRename,
   onDelete,
   onOpenProperties,
@@ -258,6 +531,7 @@ export const FileTable = memo(function FileTable({
   const [debouncedFilter, setDebouncedFilter] = useState('');
   const deferredFilter = useDeferredValue(debouncedFilter);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
+  const isCompactViewport = useMediaQuery('(max-width: 640px)');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -278,6 +552,9 @@ export const FileTable = memo(function FileTable({
 
     return sorted.map((item) => {
       const itemPath = currentPath ? `${currentPath}/${item.name}` : item.name;
+      const category = getFileCategory(item.name, item.is_dir);
+      const extensionTag = getFileExtensionTag(item.name, item.is_dir);
+
       return {
         id: itemPath,
         itemPath,
@@ -286,6 +563,8 @@ export const FileTable = memo(function FileTable({
         size: item.size,
         modified: item.modified,
         isArchive: !item.is_dir && isArchiveFile(item.name),
+        category,
+        extensionTag,
       };
     });
   }, [items, deferredFilter, currentPath]);
@@ -296,18 +575,27 @@ export const FileTable = memo(function FileTable({
         if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
         return a.name.localeCompare(b.name);
       },
+      category: (a: FileRow, b: FileRow) => {
+        if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+        return a.category.localeCompare(b.category);
+      },
       size: (a: FileRow, b: FileRow) => a.size - b.size,
       modified: (a: FileRow, b: FileRow) => (a.modified ?? 0) - (b.modified ?? 0),
     }),
     []
   );
 
-  const { sortedData, sortConfig } = useTableSortableState<FileRow, 'name' | 'size' | 'modified'>({
+  const { sortedData, sortConfig } = useTableSortableState<
+    FileRow,
+    'name' | 'category' | 'size' | 'modified'
+  >({
     data: rows,
     comparators,
   });
 
-  const sortPlugin = useTableSortable<FileRow, 'name' | 'size' | 'modified'>(sortConfig);
+  const sortPlugin = useTableSortable<FileRow, 'name' | 'category' | 'size' | 'modified'>(
+    sortConfig
+  );
 
   const { selectionConfig, selectionState } = useTableSelectionState<FileRow>({
     data: sortedData,
@@ -330,10 +618,6 @@ export const FileTable = memo(function FileTable({
     [selectionState.selectedKeys]
   );
 
-  const parentPath = currentPath.includes('/')
-    ? currentPath.substring(0, currentPath.lastIndexOf('/'))
-    : '';
-
   const handleOpenRow = (row: FileRow) => {
     if (row.is_dir) {
       selectionState.clearSelection();
@@ -350,30 +634,117 @@ export const FileTable = memo(function FileTable({
     }
   };
 
+  const handleSelectAll = () => {
+    if (selectedKeys.size === sortedData.length) {
+      setSelectedKeys(new Set());
+    } else {
+      setSelectedKeys(new Set(sortedData.map((r) => r.itemPath)));
+    }
+  };
+
+  const { folderRows, fileRows } = useMemo(() => {
+    const folders: FileRow[] = [];
+    const files: FileRow[] = [];
+    sortedData.forEach((row) => {
+      if (row.is_dir) folders.push(row);
+      else files.push(row);
+    });
+    return { folderRows: folders, fileRows: files };
+  }, [sortedData]);
+
+  const folderContextMenuItems = useMemo<ContextMenuOption[]>(
+    () => [
+      {
+        id: 'new-file',
+        label: 'New File...',
+        icon: FilePlus,
+        onClick: onNewFile,
+      },
+      {
+        id: 'new-folder',
+        label: 'New Folder...',
+        icon: FolderPlus,
+        onClick: onNewFolder,
+      },
+      {
+        id: 'upload',
+        label: 'Upload Files...',
+        icon: Upload,
+        onClick: onTriggerUpload,
+      },
+      { type: 'divider' },
+      {
+        id: 'copy-folder-path',
+        label: 'Copy Folder Path',
+        icon: Copy,
+        onClick: () => navigator.clipboard.writeText(currentPath ? `/${currentPath}` : '/'),
+      },
+      {
+        id: 'refresh',
+        label: 'Refresh',
+        icon: RefreshCw,
+        onClick: onRefresh,
+      },
+    ],
+    [currentPath, onNewFile, onNewFolder, onTriggerUpload, onRefresh]
+  );
+
   const columns = useMemo<TableColumn<FileRow>[]>(
     () => [
       {
         key: 'name',
         header: 'Name',
-        width: proportional(3, { minWidth: 200 }),
+        width: proportional(4, { minWidth: 140 }),
         sortable: true,
         renderCell: (row) => (
-          <HStack gap={2} align="center">
-            <FileIcon isDir={row.is_dir} name={row.name} size="sm" />
-            <Button
-              variant="ghost"
+          <HStack
+            gap={0}
+            align="center"
+            xstyle={styles.contextTriggerRow}
+            onContextMenu={(e: React.MouseEvent) => {
+              e.stopPropagation();
+            }}
+          >
+            <ContextMenu
+              items={buildItemContextMenu(row, {
+                onOpen: handleOpenRow,
+                onExtractArchive,
+                onOpenShare,
+                onOpenProperties,
+                onRename,
+                onDelete,
+              })}
               size="sm"
-              label={row.name}
-              onClick={() => handleOpenRow(row)}
-            />
-            {row.isArchive && <Badge label="Archive" variant="warning" />}
+              label={`Actions for ${row.name}`}
+              triggerXstyle={styles.contextTriggerRow}
+            >
+              <HStack gap={2} align="center">
+                <FileIcon isDir={row.is_dir} name={row.name} size="sm" />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  label={row.name}
+                  onClick={() => handleOpenRow(row)}
+                />
+                {row.isArchive && <Badge label="Archive" variant="warning" />}
+              </HStack>
+            </ContextMenu>
           </HStack>
+        ),
+      },
+      {
+        key: 'category',
+        header: 'Kind',
+        width: pixel(105),
+        sortable: true,
+        renderCell: (row) => (
+          <Badge label={row.category} variant="neutral" xstyle={styles.kindBadge} />
         ),
       },
       {
         key: 'size',
         header: 'Size',
-        width: pixel(110),
+        width: pixel(80),
         align: 'end',
         sortable: true,
         renderCell: (row) => (
@@ -385,19 +756,21 @@ export const FileTable = memo(function FileTable({
       {
         key: 'modified',
         header: 'Modified',
-        width: pixel(170),
+        width: pixel(105),
         align: 'end',
         sortable: true,
         renderCell: (row) => (
-          <Text type="supporting" hasTabularNumbers>
-            {formatDate(row.modified)}
-          </Text>
+          <Tooltip content={formatDate(row.modified, true)}>
+            <Text type="supporting" hasTabularNumbers>
+              {formatRelativeTime(row.modified)}
+            </Text>
+          </Tooltip>
         ),
       },
       {
         key: 'actions',
         header: 'Actions',
-        width: pixel(210),
+        width: pixel(168),
         align: 'end',
         resizable: false,
         renderCell: (row) => (
@@ -412,25 +785,25 @@ export const FileTable = memo(function FileTable({
         ),
       },
     ],
-    [currentPath, onNavigate, onOpenFile, onExtractArchive, onOpenShare, onOpenProperties, onRename, onDelete]
+    [onOpenFile, onExtractArchive, onOpenShare, onOpenProperties, onRename, onDelete]
   );
 
   return (
-    <Card padding={0}>
-      <Layout height="auto">
-        <LayoutHeader hasDivider padding={3}>
-          <VStack gap={3}>
-            <HStack justify="between" align="center" gap={3} wrap="wrap">
+    <VStack gap={0} xstyle={styles.root}>
+      <Layout
+        height="fill"
+        padding={0}
+        xstyle={styles.innerLayout}
+        header={
+          <LayoutHeader hasDivider={false} padding={0}>
+            <HStack
+              justify="between"
+              align="center"
+              gap={3}
+              wrap="wrap"
+              xstyle={styles.toolbar}
+            >
               <HStack gap={2} align="center" xstyle={styles.searchWrap}>
-                {currentPath && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    label="Up"
-                    icon={<ArrowLeft className={stylex.props(styles.iconSm).className} />}
-                    onClick={() => onNavigate(parentPath)}
-                  />
-                )}
                 <TextInput
                   label="Filter current folder"
                   isLabelHidden
@@ -438,17 +811,49 @@ export const FileTable = memo(function FileTable({
                   width="100%"
                   value={filterInput}
                   onChange={setFilterInput}
-                  placeholder="Filter current folder..."
+                  placeholder="Filter files & folders..."
                   hasClear
                   startIcon={<Search className={stylex.props(styles.iconXs).className} />}
                 />
               </HStack>
 
               <HStack gap={2} align="center">
+                {(layout !== 'table' || isCompactViewport) && (
+                  <>
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      label={
+                        selectedKeys.size === sortedData.length
+                          ? 'Deselect all'
+                          : 'Select all'
+                      }
+                      tooltip={
+                        selectedKeys.size === sortedData.length
+                          ? 'Deselect all'
+                          : 'Select all'
+                      }
+                      icon={
+                        selectedKeys.size === sortedData.length && sortedData.length > 0 ? (
+                          <CheckSquare className={stylex.props(styles.iconXs).className} />
+                        ) : (
+                          <Square className={stylex.props(styles.iconXs).className} />
+                        )
+                      }
+                      onClick={handleSelectAll}
+                      isDisabled={sortedData.length === 0}
+                    />
+
+                    <Divider orientation="vertical" xstyle={styles.divider} />
+                  </>
+                )}
+
                 <Text type="supporting" hasTabularNumbers>
                   {sortedData.length} {sortedData.length === 1 ? 'item' : 'items'}
                 </Text>
+
                 <Divider orientation="vertical" xstyle={styles.divider} />
+
                 <SegmentedControl
                   label="Explorer layout"
                   size="sm"
@@ -473,126 +878,203 @@ export const FileTable = memo(function FileTable({
                 </SegmentedControl>
               </HStack>
             </HStack>
-
-            {selectionState.hasSelection && (
-              <TableSelectionToolbar
-                selection={selectionState}
-                size="sm"
-                startContent={
-                  <HStack gap={1.5} align="center">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      label="Download Zip"
-                      icon={<Download className={stylex.props(styles.iconXs).className} />}
-                      onClick={() => onBatchZipDownload(selectedArray)}
-                    />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      label="Compress Here"
-                      icon={<Archive className={stylex.props(styles.iconXs).className} />}
-                      onClick={() => onCompressToServer(selectedArray)}
-                    />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      label="Move To..."
-                      icon={<FolderInput className={stylex.props(styles.iconXs).className} />}
-                      onClick={() => onBatchMove(selectedArray)}
-                    />
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      label="Delete"
-                      icon={<Trash2 className={stylex.props(styles.iconXs).className} />}
-                      onClick={() => onBatchDelete(selectedArray)}
-                    />
-                  </HStack>
-                }
-              />
-            )}
-          </VStack>
-        </LayoutHeader>
-
-        <LayoutContent padding={layout === 'table' ? 0 : 4} isScrollable={false}>
-          {sortedData.length === 0 ? (
-            <EmptyState
-              icon={<FolderOpen className={stylex.props(styles.iconSm).className} />}
-              title={deferredFilter ? 'No matching items found' : 'Folder is empty'}
-              description={
-                deferredFilter
-                  ? 'Try adjusting your search filter above.'
-                  : 'Drag and drop files here or create a new file.'
-              }
-            />
-          ) : layout === 'table' ? (
-            <Table
-              data={sortedData}
-              columns={columns}
-              idKey="itemPath"
-              density="compact"
-              dividers="rows"
-              hasHover
-              textOverflow="truncate"
-              plugins={{
-                selection: selectionPlugin,
-                sort: sortPlugin,
-              }}
-            />
-          ) : layout === 'grid' ? (
-            <Grid columns={{ minWidth: 180 }} gap={3}>
-              {sortedData.map((row) => (
-                <GridFileCard
-                  key={row.itemPath}
-                  row={row}
-                  isSelected={selectedKeys.has(row.itemPath)}
-                  onToggleSelect={handleToggleSelect}
-                  onOpen={handleOpenRow}
-                  onExtractArchive={onExtractArchive}
-                  onOpenShare={onOpenShare}
-                  onOpenProperties={onOpenProperties}
-                  onRename={onRename}
-                  onDelete={onDelete}
-                />
-              ))}
-            </Grid>
-          ) : (
-            <List density="compact" hasDividers listStyle="none">
-              {sortedData.map((row) => (
-                <Item
-                  key={row.itemPath}
-                  xstyle={styles.compactItem}
-                  startContent={
-                    <HStack gap={2} align="center">
-                      <CheckboxInput
-                        label={`Select ${row.name}`}
-                        isLabelHidden
-                        value={selectedKeys.has(row.itemPath)}
-                        onChange={(checked) => handleToggleSelect(row.itemPath, checked)}
+          </LayoutHeader>
+        }
+        content={
+          <LayoutContent padding={layout === 'table' ? 0 : 3} isScrollable>
+            <ContextMenu
+              items={folderContextMenuItems}
+              size="sm"
+              label="Folder actions"
+              triggerXstyle={styles.contextTriggerFull}
+            >
+              {sortedData.length === 0 ? (
+                <EmptyState
+                  icon={<FolderOpen className={stylex.props(styles.iconSm).className} />}
+                  title={deferredFilter ? 'No matching items found' : 'Folder is empty'}
+                  description={
+                    deferredFilter
+                      ? 'Try adjusting your search filter above.'
+                      : 'Drag and drop files here, upload, or create a new item.'
+                  }
+                  actions={
+                    deferredFilter ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        label="Clear Filter"
+                        onClick={() => setFilterInput('')}
                       />
-                      <FileIcon isDir={row.is_dir} name={row.name} size="sm" />
-                    </HStack>
-                  }
-                  label={row.name}
-                  description={row.is_dir ? 'Directory' : formatBytes(row.size)}
-                  onClick={() => handleOpenRow(row)}
-                  endContent={
-                    <RowActions
-                      row={row}
-                      onExtractArchive={onExtractArchive}
-                      onOpenShare={onOpenShare}
-                      onOpenProperties={onOpenProperties}
-                      onRename={onRename}
-                      onDelete={onDelete}
-                    />
+                    ) : (
+                      <HStack gap={2} align="center">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          label="Upload"
+                          icon={<Upload className={stylex.props(styles.iconXs).className} />}
+                          onClick={onTriggerUpload}
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          label="New File"
+                          icon={<FilePlus className={stylex.props(styles.iconXs).className} />}
+                          onClick={onNewFile}
+                        />
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          label="New Folder"
+                          icon={<FolderPlus className={stylex.props(styles.iconXs).className} />}
+                          onClick={onNewFolder}
+                        />
+                      </HStack>
+                    )
                   }
                 />
-              ))}
-            </List>
-          )}
-        </LayoutContent>
-      </Layout>
-    </Card>
+              ) : layout === 'table' && !isCompactViewport ? (
+              <Table
+                data={sortedData}
+                columns={columns}
+                idKey="itemPath"
+                density="compact"
+                dividers="rows"
+                hasHover
+                textOverflow="truncate"
+                plugins={{
+                  selection: selectionPlugin,
+                  sort: sortPlugin,
+                }}
+              />
+            ) : layout === 'grid' ? (
+              <VStack gap={4}>
+                {folderRows.length > 0 && (
+                  <VStack gap={2}>
+                    <HStack gap={1.5} align="center" xstyle={styles.sectionHeader}>
+                      <Folder className={stylex.props(styles.iconSm).className} />
+                      <Text type="label">Folders</Text>
+                      <Badge label={`${folderRows.length}`} variant="neutral" />
+                    </HStack>
+                    <Grid columns={{ minWidth: 170 }} gap={3}>
+                      {folderRows.map((row) => (
+                        <GridFileCard
+                          key={row.itemPath}
+                          row={row}
+                          isSelected={selectedKeys.has(row.itemPath)}
+                          onToggleSelect={handleToggleSelect}
+                          onOpen={handleOpenRow}
+                          onExtractArchive={onExtractArchive}
+                          onOpenShare={onOpenShare}
+                          onOpenProperties={onOpenProperties}
+                          onRename={onRename}
+                          onDelete={onDelete}
+                        />
+                      ))}
+                    </Grid>
+                  </VStack>
+                )}
+
+                {fileRows.length > 0 && (
+                  <VStack gap={2}>
+                    <HStack gap={1.5} align="center" xstyle={styles.sectionHeader}>
+                      <FileText className={stylex.props(styles.iconSm).className} />
+                      <Text type="label">Files</Text>
+                      <Badge label={`${fileRows.length}`} variant="neutral" />
+                    </HStack>
+                    <Grid columns={{ minWidth: 170 }} gap={3}>
+                      {fileRows.map((row) => (
+                        <GridFileCard
+                          key={row.itemPath}
+                          row={row}
+                          isSelected={selectedKeys.has(row.itemPath)}
+                          onToggleSelect={handleToggleSelect}
+                          onOpen={handleOpenRow}
+                          onExtractArchive={onExtractArchive}
+                          onOpenShare={onOpenShare}
+                          onOpenProperties={onOpenProperties}
+                          onRename={onRename}
+                          onDelete={onDelete}
+                        />
+                      ))}
+                    </Grid>
+                  </VStack>
+                )}
+              </VStack>
+            ) : (
+              <List density="compact" hasDividers listStyle="none">
+                {sortedData.map((row) => (
+                  <VStack
+                    key={row.itemPath}
+                    gap={0}
+                    xstyle={styles.contextTriggerRow}
+                    onContextMenu={(e: React.MouseEvent) => {
+                      e.stopPropagation();
+                    }}
+                  >
+                    <ContextMenu
+                      items={buildItemContextMenu(row, {
+                        onOpen: handleOpenRow,
+                        onExtractArchive,
+                        onOpenShare,
+                        onOpenProperties,
+                        onRename,
+                        onDelete,
+                      })}
+                      size="sm"
+                      label={`Actions for ${row.name}`}
+                      triggerXstyle={styles.contextTriggerRow}
+                    >
+                      <Item
+                        xstyle={styles.compactItem}
+                        startContent={
+                          <HStack gap={2} align="center">
+                            <CheckboxInput
+                              label={`Select ${row.name}`}
+                              isLabelHidden
+                              value={selectedKeys.has(row.itemPath)}
+                              onChange={(checked) => handleToggleSelect(row.itemPath, checked)}
+                            />
+                            <FileIcon isDir={row.is_dir} name={row.name} size="sm" />
+                          </HStack>
+                        }
+                        label={row.name}
+                        description={
+                          row.is_dir
+                            ? `Directory · ${formatRelativeTime(row.modified)}`
+                            : `${row.category} · ${formatBytes(row.size)} · ${formatRelativeTime(
+                                row.modified
+                              )}`
+                        }
+                        onClick={() => handleOpenRow(row)}
+                        endContent={
+                          <RowActions
+                            row={row}
+                            onExtractArchive={onExtractArchive}
+                            onOpenShare={onOpenShare}
+                            onOpenProperties={onOpenProperties}
+                            onRename={onRename}
+                            onDelete={onDelete}
+                          />
+                        }
+                      />
+                    </ContextMenu>
+                  </VStack>
+                ))}
+              </List>
+            )}
+            </ContextMenu>
+          </LayoutContent>
+        }
+      />
+
+      <SelectionDock
+        selectedCount={selectedArray.length}
+        onDownloadZip={() => onBatchZipDownload(selectedArray)}
+        onCompress={() => onCompressToServer(selectedArray)}
+        onMove={() => onBatchMove(selectedArray)}
+        onDelete={() => onBatchDelete(selectedArray)}
+        onClear={() => setSelectedKeys(new Set())}
+      />
+    </VStack>
   );
 });

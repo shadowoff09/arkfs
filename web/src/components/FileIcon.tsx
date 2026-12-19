@@ -43,6 +43,28 @@ const styles = stylex.create({
   defaultFile: { color: colorVars['--color-icon-secondary'] },
 });
 
+export function getFileCategory(name: string, isDir: boolean): string {
+  if (isDir) return 'Folder';
+  const ext = name.toLowerCase().split('.').pop() || '';
+  if (['rs', 'ts', 'tsx', 'js', 'jsx', 'py', 'go', 'c', 'cpp', 'java', 'html', 'css'].includes(ext)) return 'Code';
+  if (['json', 'yaml', 'yml', 'toml', 'xml', 'env', 'ini', 'conf'].includes(ext)) return 'Config';
+  if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico'].includes(ext)) return 'Image';
+  if (['mp4', 'mkv', 'mov', 'webm'].includes(ext)) return 'Video';
+  if (['zip', 'tar', 'gz', 'bz2', 'xz', '7z', 'rar', 'tgz'].includes(ext)) return 'Archive';
+  if (['txt', 'md', 'pdf', 'doc', 'docx', 'log'].includes(ext)) return 'Document';
+  return 'File';
+}
+
+export function getFileExtensionTag(name: string, isDir: boolean): string {
+  if (isDir) return 'DIR';
+  const parts = name.split('.');
+  if (parts.length > 1) {
+    const ext = parts.pop()!;
+    return ext.toUpperCase().slice(0, 4);
+  }
+  return 'FILE';
+}
+
 export const FileIcon = memo(function FileIcon({ isDir, name, size = 'sm' }: FileIconProps) {
   const sizeClass = stylex.props(styles[size]).className;
 

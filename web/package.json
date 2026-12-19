@@ -11,6 +11,7 @@
   "dependencies": {
     "@astryxdesign/core": "^0.7.27",
     "@astryxdesign/theme-neutral": "^0.7.27",
+    "@astryxdesign/theme-y2k": "^0.7.27",
     "@monaco-editor/react": "^4.7.0",
     "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^0.468.0",

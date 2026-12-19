@@ -1,6 +1,29 @@
 import { defineTheme } from '@astryxdesign/core';
 import { neutralTheme } from '@astryxdesign/theme-neutral';
+import { y2kSlateTheme } from '../themes/y2kSlateTheme';
 import type { CustomThemeDefinition, VSCodeThemeData, VSCodeThemeRule } from '../types';
+
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '').slice(0, 6);
+  if (clean.length !== 6) return 0;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(clean.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const l1 = hexLuminance(hexA);
+  const l2 = hexLuminance(hexB);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function bestOnColor(bgHex: string): string {
+  return contrastRatio('#ffffff', bgHex) >= contrastRatio('#09090b', bgHex)
+    ? '#ffffff'
+    : '#09090b';
+}
 
 export const BUILTIN_THEMES: CustomThemeDefinition[] = [
   {
@@ -113,7 +136,7 @@ export const BUILTIN_THEMES: CustomThemeDefinition[] = [
       bgMuted: '#353b45',
       borderColor: '#3e4451',
       textMain: '#abb2bf',
-      textMuted: '#7f8796',
+      textMuted: '#9ca3b2',
       accent: '#61afef',
     },
     monacoTheme: {
@@ -153,6 +176,58 @@ export const BUILTIN_THEMES: CustomThemeDefinition[] = [
       },
     },
   },
+  {
+    id: 'y2k-dark',
+    name: 'Y2K Slate Dark',
+    type: 'dark',
+    astryxThemeKey: 'y2k',
+    appColors: {
+      bgApp: '#0b0f17',
+      bgSurface: '#111827',
+      bgMuted: '#1e293b',
+      borderColor: '#334155',
+      textMain: '#f1f5f9',
+      textMuted: '#94a3b8',
+      accent: '#2563eb',
+    },
+    monacoTheme: {
+      base: 'vs-dark',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#0b0f17',
+        'editor.foreground': '#f1f5f9',
+        'editor.lineHighlightBackground': '#111827',
+        'editorLineNumber.foreground': '#475569',
+      },
+    },
+  },
+  {
+    id: 'y2k-light',
+    name: 'Y2K Slate Light',
+    type: 'light',
+    astryxThemeKey: 'y2k',
+    appColors: {
+      bgApp: '#e2e8f0',
+      bgSurface: '#f8fafc',
+      bgMuted: '#dfe6ef',
+      borderColor: '#cbd5e1',
+      textMain: '#0f172a',
+      textMuted: '#475569',
+      accent: '#1d4ed8',
+    },
+    monacoTheme: {
+      base: 'vs',
+      inherit: true,
+      rules: [],
+      colors: {
+        'editor.background': '#f8fafc',
+        'editor.foreground': '#0f172a',
+        'editor.lineHighlightBackground': '#e2e8f0',
+        'editorLineNumber.foreground': '#64748b',
+      },
+    },
+  },
 ];
 
 const CUSTOM_THEMES_KEY = 'arkfs_custom_themes';
@@ -161,15 +236,21 @@ const ACTIVE_THEME_KEY = 'arkfs_active_theme';
 const astryxThemeCache = new Map<string, ReturnType<typeof defineTheme>>();
 
 export function getAstryxTheme(definition: CustomThemeDefinition) {
+  if (definition.astryxThemeKey === 'y2k') {
+    return y2kSlateTheme;
+  }
+
   const cacheKey = `${definition.id}:${definition.type}:${definition.appColors.accent}:${definition.appColors.bgApp}`;
   const cached = astryxThemeCache.get(cacheKey);
   if (cached) return cached;
 
+  const onAccent = bestOnColor(definition.appColors.accent);
   const built = defineTheme({
     name: `arkfs-${definition.id}`,
     extends: neutralTheme,
     tokens: {
       '--color-accent': definition.appColors.accent,
+      '--color-on-accent': onAccent,
       '--color-text-accent': definition.appColors.accent,
       '--color-icon-accent': definition.appColors.accent,
       '--color-background-body': definition.appColors.bgApp,

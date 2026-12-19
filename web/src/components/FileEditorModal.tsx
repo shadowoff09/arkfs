@@ -12,19 +12,22 @@ import {
   DialogHeader,
   Layout,
   LayoutContent,
+  LayoutFooter,
   HStack,
   VStack,
   Text,
   Badge,
   Kbd,
   Button,
+  IconButton,
   Banner,
   Center,
   Spinner,
   NavIcon,
+  Divider,
 } from '@astryxdesign/core';
-import { colorVars } from '@astryxdesign/core/theme/tokens.stylex';
-import { Save, FileCode2, Check } from 'lucide-react';
+import { colorVars, spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
+import { Save, FileCode2, Check, Copy, WrapText, Map } from 'lucide-react';
 import { findTheme, getActiveThemeId } from '../utils/theme';
 
 self.MonacoEnvironment = {
@@ -48,12 +51,19 @@ interface FileEditorModalProps {
 
 const styles = stylex.create({
   editorContainer: {
-    height: '72vh',
+    height: '68vh',
     backgroundColor: colorVars['--color-background-body'],
   },
   iconSm: {
     width: 16,
     height: 16,
+  },
+  iconXs: {
+    width: 14,
+    height: 14,
+  },
+  divider: {
+    height: spacingVars['--spacing-3'],
   },
 });
 
@@ -112,12 +122,20 @@ export function FileEditorModal({
   currentThemeId,
 }: FileEditorModalProps) {
   const [content, setContent] = useState('');
+  const [savedContent, setSavedContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
+  const [copiedFlag, setCopiedFlag] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [wordWrap, setWordWrap] = useState(true);
+  const [showMinimap, setShowMinimap] = useState(false);
+  const [cursorPos, setCursorPos] = useState({ line: 1, column: 1 });
+  const [lineCount, setLineCount] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const contentRef = useRef('');
 
+  const isDirty = !loading && content !== savedContent;
   const activeTheme = findTheme(currentThemeId || getActiveThemeId());
   const filename = filePath.split('/').pop() || filePath;
   const language = getMonacoLanguage(filename);
@@ -126,6 +144,7 @@ export function FileEditorModal({
     let active = true;
     setLoading(true);
     setError(null);
+    setConfirmDiscard(false);
 
     fetch(`/api/content?path=${encodeURIComponent(filePath)}`)
       .then(async (res) => {
@@ -135,7 +154,9 @@ export function FileEditorModal({
       .then((text) => {
         if (active) {
           setContent(text);
+          setSavedContent(text);
           contentRef.current = text;
+          setLineCount(text.split('\n').length);
         }
       })
       .catch((err) => {
@@ -150,21 +171,40 @@ export function FileEditorModal({
     };
   }, [filePath]);
 
+  const handleRequestClose = useCallback(() => {
+    if (isDirty) {
+      setConfirmDiscard(true);
+    } else {
+      onClose();
+    }
+  }, [isDirty, onClose]);
+
+  const handleCopyAll = () => {
+    navigator.clipboard.writeText(contentRef.current).then(() => {
+      setCopiedFlag(true);
+      setTimeout(() => setCopiedFlag(false), 1500);
+    });
+  };
+
   const handleSave = useCallback(async () => {
+    if (loading || saving) return;
     setSaving(true);
     setError(null);
 
     try {
+      const nextValue = contentRef.current;
       const res = await fetch(`/api/content?path=${encodeURIComponent(filePath)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        body: contentRef.current,
+        body: nextValue,
       });
 
       if (!res.ok) {
         throw new Error(await res.text());
       }
 
+      setSavedContent(nextValue);
+      setConfirmDiscard(false);
       setSavedFlag(true);
       setTimeout(() => setSavedFlag(false), 1500);
       onSaved();
@@ -173,7 +213,7 @@ export function FileEditorModal({
     } finally {
       setSaving(false);
     }
-  }, [filePath, onSaved]);
+  }, [filePath, loading, saving, onSaved]);
 
   const handleEditorMount: OnMount = (editor, monacoInstance) => {
     if (activeTheme.monacoTheme) {
@@ -191,6 +231,24 @@ export function FileEditorModal({
     } else {
       monacoInstance.editor.setTheme(activeTheme.type === 'dark' ? 'vs-dark' : 'vs');
     }
+
+    const pos = editor.getPosition();
+    if (pos) {
+      setCursorPos({ line: pos.lineNumber, column: pos.column });
+    }
+    const model = editor.getModel();
+    if (model) {
+      setLineCount(model.getLineCount());
+    }
+
+    editor.onDidChangeCursorPosition((e) => {
+      setCursorPos({ line: e.position.lineNumber, column: e.position.column });
+    });
+
+    editor.onDidChangeModelContent(() => {
+      const m = editor.getModel();
+      if (m) setLineCount(m.getLineCount());
+    });
 
     editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => {
       handleSave();
@@ -214,7 +272,7 @@ export function FileEditorModal({
     <Dialog
       isOpen
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) handleRequestClose();
       }}
       width="min(92vw, 1152px)"
       maxHeight="92vh"
@@ -230,18 +288,34 @@ export function FileEditorModal({
             subtitle={filePath}
             hasDivider
             onOpenChange={(open) => {
-              if (!open) onClose();
+              if (!open) handleRequestClose();
             }}
             endContent={
               <HStack gap={2} align="center">
-                <Badge label={language.toUpperCase()} />
+                {isDirty && <Badge label="Unsaved" variant="warning" />}
+                <Badge label={language.toUpperCase()} variant="neutral" />
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  label="Copy file contents"
+                  tooltip={copiedFlag ? 'Copied!' : 'Copy contents'}
+                  isDisabled={loading}
+                  icon={
+                    copiedFlag ? (
+                      <Check className={stylex.props(styles.iconXs).className} />
+                    ) : (
+                      <Copy className={stylex.props(styles.iconXs).className} />
+                    )
+                  }
+                  onClick={handleCopyAll}
+                />
                 <Kbd keys="mod+s" />
                 <Button
                   size="sm"
                   variant={savedFlag ? 'secondary' : 'primary'}
                   label={savedFlag ? 'Saved' : 'Save'}
                   isLoading={saving}
-                  isDisabled={loading}
+                  isDisabled={loading || (!isDirty && !savedFlag)}
                   icon={
                     savedFlag ? (
                       <Check className={stylex.props(styles.iconSm).className} />
@@ -259,6 +333,30 @@ export function FileEditorModal({
           <LayoutContent padding={0} isScrollable={false}>
             <VStack gap={0}>
               {error && <Banner status="error" title={error} container="section" />}
+              {confirmDiscard && (
+                <Banner
+                  status="warning"
+                  title="You have unsaved changes"
+                  description="Discard your edits and close the editor, or keep editing."
+                  container="section"
+                  endContent={
+                    <HStack gap={2} align="center">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        label="Keep editing"
+                        onClick={() => setConfirmDiscard(false)}
+                      />
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        label="Discard & close"
+                        onClick={onClose}
+                      />
+                    </HStack>
+                  }
+                />
+              )}
               <VStack xstyle={styles.editorContainer}>
                 {loading ? (
                   <Center height="100%">
@@ -283,9 +381,10 @@ export function FileEditorModal({
                       fontFamily: "'JetBrains Mono', Consolas, monospace",
                       fontSize: 13,
                       lineHeight: 20,
-                      minimap: { enabled: true },
+                      padding: { top: 12, bottom: 12 },
+                      minimap: { enabled: showMinimap },
                       scrollBeyondLastLine: false,
-                      wordWrap: 'on',
+                      wordWrap: wordWrap ? 'on' : 'off',
                       automaticLayout: true,
                       tabSize: 2,
                       cursorBlinking: 'smooth',
@@ -297,6 +396,40 @@ export function FileEditorModal({
               </VStack>
             </VStack>
           </LayoutContent>
+        }
+        footer={
+          <LayoutFooter hasDivider>
+            <HStack justify="between" align="center" width="100%" gap={3}>
+              <HStack gap={2} align="center">
+                <Text type="supporting" hasTabularNumbers>
+                  Ln {cursorPos.line}, Col {cursorPos.column}
+                </Text>
+                <Divider orientation="vertical" xstyle={styles.divider} />
+                <Text type="supporting" hasTabularNumbers>
+                  {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+                </Text>
+                <Divider orientation="vertical" xstyle={styles.divider} />
+                <Text type="supporting">2 spaces</Text>
+              </HStack>
+
+              <HStack gap={1.5} align="center">
+                <Button
+                  size="sm"
+                  variant={wordWrap ? 'secondary' : 'ghost'}
+                  label="Wrap"
+                  icon={<WrapText className={stylex.props(styles.iconXs).className} />}
+                  onClick={() => setWordWrap((prev) => !prev)}
+                />
+                <Button
+                  size="sm"
+                  variant={showMinimap ? 'secondary' : 'ghost'}
+                  label="Minimap"
+                  icon={<Map className={stylex.props(styles.iconXs).className} />}
+                  onClick={() => setShowMinimap((prev) => !prev)}
+                />
+              </HStack>
+            </HStack>
+          </LayoutFooter>
         }
       />
     </Dialog>

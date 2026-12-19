@@ -19,7 +19,7 @@ import {
   NavIcon,
   CodeBlock,
 } from '@astryxdesign/core';
-import { FileText, Copy, Check, Hash, Download, Share2 } from 'lucide-react';
+import { FileText, Hash, Download, Share2 } from 'lucide-react';
 import type { FileInfo } from '../types';
 import { formatBytes, formatDate } from '../utils/format';
 
@@ -48,7 +48,6 @@ export function FilePropertiesModal({
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [calculatingHash, setCalculatingHash] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -83,12 +82,6 @@ export function FilePropertiesModal({
     } finally {
       setCalculatingHash(false);
     }
-  };
-
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2000);
   };
 
   const filename = info?.name || path.split('/').pop() || path;
@@ -177,44 +170,24 @@ export function FilePropertiesModal({
                     {info.sha256 ? (
                       <VStack gap={3}>
                         <VStack gap={1}>
-                          <HStack justify="between" align="center">
-                            <Text type="supporting">SHA-256</Text>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              label={copiedKey === 'sha256' ? 'Copied' : 'Copy'}
-                              icon={
-                                copiedKey === 'sha256' ? (
-                                  <Check className={stylex.props(styles.iconXs).className} />
-                                ) : (
-                                  <Copy className={stylex.props(styles.iconXs).className} />
-                                )
-                              }
-                              onClick={() => handleCopy(info.sha256!, 'sha256')}
-                            />
-                          </HStack>
-                          <CodeBlock code={info.sha256} language="text" />
+                          <Text type="supporting">SHA-256</Text>
+                          <CodeBlock
+                            code={info.sha256}
+                            language="text"
+                            hasLanguageLabel={false}
+                            width="100%"
+                          />
                         </VStack>
 
                         {info.md5 && (
                           <VStack gap={1}>
-                            <HStack justify="between" align="center">
-                              <Text type="supporting">MD5</Text>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                label={copiedKey === 'md5' ? 'Copied' : 'Copy'}
-                                icon={
-                                  copiedKey === 'md5' ? (
-                                    <Check className={stylex.props(styles.iconXs).className} />
-                                  ) : (
-                                    <Copy className={stylex.props(styles.iconXs).className} />
-                                  )
-                                }
-                                onClick={() => handleCopy(info.md5!, 'md5')}
-                              />
-                            </HStack>
-                            <CodeBlock code={info.md5} language="text" />
+                            <Text type="supporting">MD5</Text>
+                            <CodeBlock
+                              code={info.md5}
+                              language="text"
+                              hasLanguageLabel={false}
+                              width="100%"
+                            />
                           </VStack>
                         )}
                       </VStack>

@@ -1,10 +1,13 @@
+# syntax=docker/dockerfile:1
+
 # Stage 1: Build React frontend
 FROM --platform=$BUILDPLATFORM node:20-alpine AS frontend
 WORKDIR /app/web
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 COPY web/package.json web/package-lock.json* ./
-RUN npm ci || npm install
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci || npm install
 
 COPY web/ ./
 RUN npm run build
@@ -15,16 +18,19 @@ RUN apk add --no-cache musl-dev
 WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir -p src web/dist && \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    mkdir -p src web/dist && \
     echo "fn main() {}" > src/main.rs && \
     touch web/dist/index.html && \
     cargo build --release --locked && \
     rm -rf src web/dist
 
-COPY Cargo.toml Cargo.lock ./
 COPY src/ ./src/
 COPY --from=frontend /app/web/dist ./web/dist
-RUN touch src/main.rs && cargo build --release --locked
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    touch src/main.rs && cargo build --release --locked
 
 # Stage 3: Minimal runtime image
 FROM alpine:3.20

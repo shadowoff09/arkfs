@@ -1,8 +1,12 @@
 .git
 target/
 data/
+test-data/
 web/node_modules/
 web/dist/
+web/tsconfig.tsbuildinfo
+web/AGENTS.md
+web/GEMINI.md
 .env
 .vscode/
 .idea/

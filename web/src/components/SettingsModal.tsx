@@ -44,6 +44,8 @@ import {
   ListFilter,
   FileCode,
   RefreshCw,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import type { AdminSettings, CustomThemeDefinition, ExplorerLayout } from '../types';
 import {
@@ -177,6 +179,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<TabType>('appearance');
   const [themes, setThemes] = useState<CustomThemeDefinition[]>([]);
+  const [importExpanded, setImportExpanded] = useState(false);
   const [importJson, setImportJson] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
@@ -586,10 +589,19 @@ export function SettingsModal({
               <Card padding={4}>
                 <VStack gap={3}>
                   <HStack justify="between" align="center" gap={2}>
-                    <HStack gap={2} align="center">
-                      <FileCode className={stylex.props(styles.iconSm).className} />
-                      <Heading level={4}>Import VSCode JSON Theme</Heading>
-                    </HStack>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      label="Import VSCode JSON Theme"
+                      icon={
+                        importExpanded ? (
+                          <ChevronDown className={stylex.props(styles.iconXs).className} />
+                        ) : (
+                          <ChevronRight className={stylex.props(styles.iconXs).className} />
+                        )
+                      }
+                      onClick={() => setImportExpanded((prev) => !prev)}
+                    />
                     <Button
                       size="sm"
                       variant="secondary"
@@ -606,32 +618,36 @@ export function SettingsModal({
                     />
                   </HStack>
 
-                  <Text type="supporting">
-                    Paste any VSCode color theme JSON file below to instantly generate matching ArkFS
-                    UI colors and Monaco editor syntax tokens.
-                  </Text>
-
-                  <TextArea
-                    label="VSCode Theme JSON"
-                    isLabelHidden
-                    value={importJson}
-                    onChange={setImportJson}
-                    rows={4}
-                    placeholder={`{\n  "name": "My VSCode Theme",\n  "type": "dark",\n  "colors": {\n    "editor.background": "#1e1e1e",\n    "editor.foreground": "#d4d4d4"\n  }\n}`}
-                  />
-
                   {importError && <Banner status="error" title={importError} />}
                   {importSuccess && <Banner status="success" title={importSuccess} />}
 
-                  <HStack justify="end">
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      label="Parse & Apply Theme"
-                      isDisabled={!importJson.trim()}
-                      onClick={() => handleImportJson(importJson)}
-                    />
-                  </HStack>
+                  {importExpanded && (
+                    <VStack gap={3}>
+                      <Text type="supporting">
+                        Paste any VSCode color theme JSON below to generate matching ArkFS UI
+                        colors and Monaco editor syntax tokens.
+                      </Text>
+
+                      <TextArea
+                        label="VSCode Theme JSON"
+                        isLabelHidden
+                        value={importJson}
+                        onChange={setImportJson}
+                        rows={4}
+                        placeholder={`{\n  "name": "My VSCode Theme",\n  "type": "dark",\n  "colors": {\n    "editor.background": "#1e1e1e",\n    "editor.foreground": "#d4d4d4"\n  }\n}`}
+                      />
+
+                      <HStack justify="end">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          label="Parse & Apply Theme"
+                          isDisabled={!importJson.trim()}
+                          onClick={() => handleImportJson(importJson)}
+                        />
+                      </HStack>
+                    </VStack>
+                  )}
                 </VStack>
               </Card>
             </VStack>
@@ -834,10 +850,7 @@ export function SettingsModal({
                     Lightweight, single-binary personal file browser and editor with zero external
                     runtime dependencies.
                   </Text>
-                  <MetadataList columns={2}>
-                    <MetadataListItem label="Version">
-                      <Text type="code">{CURRENT_VERSION}</Text>
-                    </MetadataListItem>
+                  <MetadataList columns={3}>
                     <MetadataListItem label="Backend">
                       <Text type="code">Rust (Axum + Tokio)</Text>
                     </MetadataListItem>

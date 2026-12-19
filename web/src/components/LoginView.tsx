@@ -112,7 +112,7 @@ export function LoginView({ config, onSuccess }: LoginViewProps) {
 
                 <Button
                   type="submit"
-                  variant="secondary"
+                  variant={config.oidc_enabled ? 'secondary' : 'primary'}
                   width="100%"
                   label="Sign In"
                   isLoading={loading}

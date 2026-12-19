@@ -6,9 +6,11 @@ import {
   VStack,
   Text,
   Badge,
+  Kbd,
   type SearchableItem,
   type SearchSource,
 } from '@astryxdesign/core';
+import { spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import {
   FilePlus,
   FolderPlus,
@@ -20,10 +22,11 @@ import {
   Palette,
   Share2,
   LogOut,
+  HardDrive,
 } from 'lucide-react';
 import type { ExplorerLayout, SearchResultItem } from '../types';
 import { BUILTIN_THEMES } from '../utils/theme';
-import { FileIcon } from './FileIcon';
+import { FileIcon, getFileExtensionTag } from './FileIcon';
 import { formatBytes } from '../utils/format';
 
 interface CommandPaletteProps {
@@ -43,9 +46,10 @@ interface CommandPaletteProps {
 
 interface PaletteAuxData {
   group: string;
-  kind: 'file' | 'action';
+  kind: 'file' | 'action' | 'navigation';
   fileItem?: SearchResultItem;
   icon?: React.ReactNode;
+  shortcut?: string;
   run?: () => void;
 }
 
@@ -59,6 +63,15 @@ const styles = stylex.create({
   },
   row: {
     width: '100%',
+    paddingInline: spacingVars['--spacing-1'],
+    paddingBlock: spacingVars['--spacing-0-5'],
+  },
+  fileIconWrap: {
+    flexShrink: 0,
+  },
+  textWrap: {
+    minWidth: 0,
+    flex: 1,
   },
 });
 
@@ -86,9 +99,10 @@ export function CommandPalette({
         id: 'action:new-file',
         label: 'Create New File...',
         auxiliaryData: {
-          group: 'Commands',
+          group: 'Create',
           kind: 'action',
           icon: <FilePlus className={iconCls} />,
+          shortcut: 'N',
           run: onNewFile,
         },
       },
@@ -96,9 +110,10 @@ export function CommandPalette({
         id: 'action:new-folder',
         label: 'Create New Folder...',
         auxiliaryData: {
-          group: 'Commands',
+          group: 'Create',
           kind: 'action',
           icon: <FolderPlus className={iconCls} />,
+          shortcut: 'Shift+N',
           run: onNewFolder,
         },
       },
@@ -106,17 +121,28 @@ export function CommandPalette({
         id: 'action:upload',
         label: 'Upload Files...',
         auxiliaryData: {
-          group: 'Commands',
+          group: 'Create',
           kind: 'action',
           icon: <Upload className={iconCls} />,
+          shortcut: 'U',
           run: onTriggerUpload,
         },
       },
       {
-        id: 'action:shares',
-        label: 'Public Share Links...',
+        id: 'nav:root',
+        label: 'Jump to Root Directory (/)',
         auxiliaryData: {
-          group: 'Commands',
+          group: 'Navigation',
+          kind: 'navigation',
+          icon: <HardDrive className={iconCls} />,
+          run: () => onNavigate(''),
+        },
+      },
+      {
+        id: 'action:shares',
+        label: 'Public Share Links & Tokens',
+        auxiliaryData: {
+          group: 'Admin',
           kind: 'action',
           icon: <Share2 className={iconCls} />,
           run: onOpenShares,
@@ -124,19 +150,20 @@ export function CommandPalette({
       },
       {
         id: 'action:settings',
-        label: 'Settings & Administration...',
+        label: 'Settings & Administration',
         auxiliaryData: {
-          group: 'Commands',
+          group: 'Admin',
           kind: 'action',
           icon: <Settings className={iconCls} />,
+          shortcut: 'S',
           run: onOpenSettings,
         },
       },
       {
         id: 'action:layout-table',
-        label: 'Switch to Table View',
+        label: 'Switch View: Table',
         auxiliaryData: {
-          group: 'Layout',
+          group: 'Layout View',
           kind: 'action',
           icon: <LayoutList className={iconCls} />,
           run: () => onChangeLayout('table'),
@@ -144,9 +171,9 @@ export function CommandPalette({
       },
       {
         id: 'action:layout-grid',
-        label: 'Switch to Grid View',
+        label: 'Switch View: Grid',
         auxiliaryData: {
-          group: 'Layout',
+          group: 'Layout View',
           kind: 'action',
           icon: <LayoutGrid className={iconCls} />,
           run: () => onChangeLayout('grid'),
@@ -154,9 +181,9 @@ export function CommandPalette({
       },
       {
         id: 'action:layout-compact',
-        label: 'Switch to Compact View',
+        label: 'Switch View: Compact',
         auxiliaryData: {
-          group: 'Layout',
+          group: 'Layout View',
           kind: 'action',
           icon: <ListFilter className={iconCls} />,
           run: () => onChangeLayout('compact'),
@@ -166,7 +193,7 @@ export function CommandPalette({
         id: `action:theme-${t.id}`,
         label: `Theme: ${t.name}`,
         auxiliaryData: {
-          group: 'Themes',
+          group: 'Theme Colors',
           kind: 'action' as const,
           icon: <Palette className={iconCls} />,
           run: () => onChangeTheme(t.id),
@@ -174,9 +201,9 @@ export function CommandPalette({
       })),
       {
         id: 'action:logout',
-        label: 'Sign Out of ArkFS',
+        label: 'Sign Out of ArkFS Session',
         auxiliaryData: {
-          group: 'Commands',
+          group: 'Account',
           kind: 'action',
           icon: <LogOut className={iconCls} />,
           run: onLogout,
@@ -189,6 +216,7 @@ export function CommandPalette({
     onNewFile,
     onNewFolder,
     onTriggerUpload,
+    onNavigate,
     onOpenShares,
     onOpenSettings,
     onChangeLayout,
@@ -247,7 +275,7 @@ export function CommandPalette({
               id: `file:${file.path}`,
               label: file.name,
               auxiliaryData: {
-                group: 'Matching Files & Folders',
+                group: 'Files & Directories',
                 kind: 'file',
                 fileItem: file,
               },
@@ -288,11 +316,15 @@ export function CommandPalette({
     const aux = item.auxiliaryData;
     if (aux?.kind === 'file' && aux.fileItem) {
       const file = aux.fileItem;
+      const extTag = getFileExtensionTag(file.name, file.is_dir);
+
       return (
         <HStack justify="between" align="center" gap={3} xstyle={styles.row}>
-          <HStack gap={2} align="center">
-            <FileIcon isDir={file.is_dir} name={file.name} size="sm" />
-            <VStack gap={0}>
+          <HStack gap={2} align="center" xstyle={styles.textWrap}>
+            <HStack align="center" justify="center" xstyle={styles.fileIconWrap}>
+              <FileIcon isDir={file.is_dir} name={file.name} size="sm" />
+            </HStack>
+            <VStack gap={0} xstyle={styles.textWrap}>
               <Text type="label" maxLines={1}>
                 {file.name}
               </Text>
@@ -301,10 +333,12 @@ export function CommandPalette({
               </Text>
             </VStack>
           </HStack>
-          <Badge
-            label={file.is_dir ? 'DIR' : formatBytes(file.size, 0)}
-            variant="neutral"
-          />
+          <HStack gap={1.5} align="center">
+            <Badge label={extTag} variant="neutral" />
+            <Text type="supporting" hasTabularNumbers>
+              {file.is_dir ? 'Folder' : formatBytes(file.size, 0)}
+            </Text>
+          </HStack>
         </HStack>
       );
     }
@@ -315,7 +349,10 @@ export function CommandPalette({
           {aux?.icon}
           <Text type="label">{item.label}</Text>
         </HStack>
-        {aux?.group && <Text type="supporting">{aux.group}</Text>}
+        <HStack gap={2} align="center">
+          {aux?.shortcut && <Kbd keys={aux.shortcut} />}
+          {aux?.group && <Badge label={aux.group} variant="neutral" />}
+        </HStack>
       </HStack>
     );
   }, []);
@@ -329,9 +366,10 @@ export function CommandPalette({
       searchSource={searchSource}
       onValueChange={handleSelect}
       renderItem={renderItem}
-      label="Search files and commands"
+      label="ArkFS Command Center"
       emptySearchText="No matching files or commands"
-      emptyBootstrapText="Type a file name, path, or command..."
+      emptyBootstrapText="Type a command, file name, or path..."
+      width={640}
     />
   );
 }

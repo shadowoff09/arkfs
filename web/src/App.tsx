@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Theme,
@@ -21,9 +21,12 @@ import {
 } from '@astryxdesign/core';
 import { spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import { Navbar } from './components/Navbar';
+import { AppSideNav } from './components/AppSideNav';
 import { Breadcrumbs } from './components/Breadcrumbs';
 import { FileTable } from './components/FileTable';
-import { FileEditorModal } from './components/FileEditorModal';
+const FileEditorModal = lazy(() =>
+  import('./components/FileEditorModal').then((m) => ({ default: m.FileEditorModal }))
+);
 import { UploadDropzone } from './components/UploadDropzone';
 import { LoginView } from './components/LoginView';
 import { SettingsModal } from './components/SettingsModal';
@@ -59,8 +62,10 @@ interface ConfirmState {
 const styles = stylex.create({
   shellContent: {
     width: '100%',
-    maxWidth: '80rem',
-    marginInline: 'auto',
+    minWidth: 0,
+    height: '100%',
+    flex: 1,
+    minHeight: 0,
   },
   loadingScreen: {
     minHeight: '100vh',
@@ -80,7 +85,13 @@ function ArkFSContent({
   const [currentPath, setCurrentPath] = useState<string>(() =>
     decodeURIComponent(window.location.hash.replace(/^#/, ''))
   );
+  const [history, setHistory] = useState<string[]>(() => [
+    decodeURIComponent(window.location.hash.replace(/^#/, '')),
+  ]);
+  const [historyIndex, setHistoryIndex] = useState(0);
+
   const [items, setItems] = useState<FileItem[]>([]);
+  const [rootFolders, setRootFolders] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
 
@@ -178,7 +189,16 @@ function ArkFSContent({
           return;
         }
         const data: DirectoryListing = await res.json();
-        setItems(data.items || []);
+        const nextItems = data.items || [];
+        setItems(nextItems);
+        if (path === '') {
+          setRootFolders(
+            nextItems
+              .filter((item) => item.is_dir)
+              .map((item) => item.name)
+              .sort((a, b) => a.localeCompare(b))
+          );
+        }
         fetchMetrics();
       } catch {
         toast({ body: 'Failed to connect to ArkFS server', type: 'error' });
@@ -189,6 +209,45 @@ function ArkFSContent({
     [checkAuth, fetchMetrics, toast]
   );
 
+  const navigateTo = useCallback(
+    (targetPath: string, pushHistory = true) => {
+      if (pushHistory) {
+        setHistory((prev) => {
+          const next = prev.slice(0, historyIndex + 1);
+          return [...next, targetPath];
+        });
+        setHistoryIndex((prev) => prev + 1);
+      }
+      loadFolder(targetPath);
+    },
+    [historyIndex, loadFolder]
+  );
+
+  const handleGoBack = useCallback(() => {
+    if (historyIndex > 0) {
+      const nextIdx = historyIndex - 1;
+      setHistoryIndex(nextIdx);
+      loadFolder(history[nextIdx]);
+    }
+  }, [history, historyIndex, loadFolder]);
+
+  const handleGoForward = useCallback(() => {
+    if (historyIndex < history.length - 1) {
+      const nextIdx = historyIndex + 1;
+      setHistoryIndex(nextIdx);
+      loadFolder(history[nextIdx]);
+    }
+  }, [history, historyIndex, loadFolder]);
+
+  const handleGoUp = useCallback(() => {
+    const parts = currentPath.split('/').filter(Boolean);
+    if (parts.length > 0) {
+      parts.pop();
+      const parent = parts.join('/');
+      navigateTo(parent);
+    }
+  }, [currentPath, navigateTo]);
+
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
@@ -197,6 +256,21 @@ function ArkFSContent({
     if (authConfig?.authenticated && !loadedInitialFolder.current) {
       loadedInitialFolder.current = true;
       loadFolder(currentPath);
+      if (currentPath !== '') {
+        fetch('/api/files?path=')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: DirectoryListing | null) => {
+            if (data?.items) {
+              setRootFolders(
+                data.items
+                  .filter((item) => item.is_dir)
+                  .map((item) => item.name)
+                  .sort((a, b) => a.localeCompare(b))
+              );
+            }
+          })
+          .catch(() => {});
+      }
     } else if (!authConfig?.authenticated) {
       loadedInitialFolder.current = false;
     }
@@ -490,7 +564,14 @@ function ArkFSContent({
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         setUploadTasks((prev) => [
           ...prev,
-          { id, filename: file.name, progress: 0, status: 'uploading' },
+          {
+            id,
+            filename: file.name,
+            progress: 0,
+            status: 'uploading',
+            loadedBytes: 0,
+            totalBytes: file.size,
+          },
         ]);
 
         const xhr = new XMLHttpRequest();
@@ -502,7 +583,11 @@ function ArkFSContent({
           if (e.lengthComputable) {
             const pct = Math.round((e.loaded / e.total) * 100);
             setUploadTasks((prev) =>
-              prev.map((t) => (t.id === id ? { ...t, progress: pct } : t))
+              prev.map((t) =>
+                t.id === id
+                  ? { ...t, progress: pct, loadedBytes: e.loaded, totalBytes: e.total }
+                  : t
+              )
             );
           }
         };
@@ -510,7 +595,16 @@ function ArkFSContent({
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) {
             setUploadTasks((prev) =>
-              prev.map((t) => (t.id === id ? { ...t, progress: 100, status: 'done' } : t))
+              prev.map((t) =>
+                t.id === id
+                  ? {
+                      ...t,
+                      progress: 100,
+                      status: 'done',
+                      loadedBytes: t.totalBytes,
+                    }
+                  : t
+              )
             );
             loadFolder(currentPath);
             setTimeout(() => {
@@ -609,34 +703,46 @@ function ArkFSContent({
       <AppShell
         height="fill"
         variant="wash"
-        mobileNav={false}
-        contentPadding={4}
+        mobileNav={{ hasToggle: true }}
+        contentPadding={0}
         topNav={
           <Navbar
-            username={authConfig.username}
             fileInputRef={fileInputRef}
+            onUploadFiles={uploadFiles}
+            onOpenSearch={() => setCommandPaletteOpen(true)}
+          />
+        }
+        sideNav={
+          <AppSideNav
+            currentPath={currentPath}
+            rootFolders={rootFolders}
+            onNavigate={navigateTo}
             onNewFile={handleNewFile}
             onNewFolder={handleNewFolder}
-            onUploadFiles={uploadFiles}
+            onTriggerUpload={() => fileInputRef.current?.click()}
             onOpenSettings={() => setSettingsOpen(true)}
-            onOpenSearch={() => setCommandPaletteOpen(true)}
             onOpenShares={() => {
               setShareModalPath(null);
               setShareModalOpen(true);
             }}
             onLogout={handleLogout}
             showLogout={showLogout}
+            username={authConfig.username}
+            metrics={metrics}
           />
         }
       >
-        <VStack gap={4} xstyle={styles.shellContent}>
+        <VStack gap={0} xstyle={styles.shellContent}>
           <Breadcrumbs
             path={currentPath}
-            itemCount={items.length}
-            onNavigate={loadFolder}
+            canGoBack={historyIndex > 0}
+            canGoForward={historyIndex < history.length - 1}
+            onGoBack={handleGoBack}
+            onGoForward={handleGoForward}
+            onGoUp={handleGoUp}
+            onNavigate={navigateTo}
             onRefresh={() => loadFolder(currentPath)}
             loading={loading}
-            metrics={metrics}
           />
 
           <FileTable
@@ -644,8 +750,12 @@ function ArkFSContent({
             items={items}
             layout={layout}
             onChangeLayout={handleLayoutChange}
-            onNavigate={loadFolder}
+            onNavigate={navigateTo}
             onOpenFile={handleOpenFile}
+            onNewFile={handleNewFile}
+            onNewFolder={handleNewFolder}
+            onTriggerUpload={() => fileInputRef.current?.click()}
+            onRefresh={() => loadFolder(currentPath)}
             onRename={handleRename}
             onDelete={handleDelete}
             onOpenProperties={(p) => setPropertiesPath(p)}
@@ -664,6 +774,7 @@ function ArkFSContent({
 
       <UploadDropzone
         isDragging={isDragging}
+        currentPath={currentPath}
         tasks={uploadTasks}
         onDismissTask={(id) =>
           setUploadTasks((prev) => prev.filter((t) => t.id !== id))
@@ -671,12 +782,14 @@ function ArkFSContent({
       />
 
       {editingPath && (
-        <FileEditorModal
-          filePath={editingPath}
-          currentThemeId={activeThemeId}
-          onClose={() => setEditingPath(null)}
-          onSaved={() => loadFolder(currentPath)}
-        />
+        <Suspense fallback={null}>
+          <FileEditorModal
+            filePath={editingPath}
+            currentThemeId={activeThemeId}
+            onClose={() => setEditingPath(null)}
+            onSaved={() => loadFolder(currentPath)}
+          />
+        </Suspense>
       )}
 
       {mediaViewingPath && (
@@ -712,7 +825,7 @@ function ArkFSContent({
       <CommandPalette
         isOpen={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
-        onNavigate={loadFolder}
+        onNavigate={navigateTo}
         onOpenFile={handleOpenFile}
         onNewFile={handleNewFile}
         onNewFolder={handleNewFolder}
