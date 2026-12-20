@@ -123,7 +123,7 @@ export function FilePropertiesModal({
             <VStack gap={4}>
               <Card padding={4}>
                 <MetadataList columns={2}>
-                  <MetadataListItem label="Size">
+                  <MetadataListItem label={info.is_dir ? 'Total Size' : 'Size'}>
                     <Text type="code" hasTabularNumbers>
                       {formatBytes(info.size, 2)} ({info.size.toLocaleString()} bytes)
                     </Text>
@@ -133,6 +133,14 @@ export function FilePropertiesModal({
                       {info.is_dir ? 'Directory' : info.mime}
                     </Text>
                   </MetadataListItem>
+                  {info.is_dir && info.item_count !== undefined && (
+                    <MetadataListItem label="Contents">
+                      <Text type="code" hasTabularNumbers>
+                        {info.item_count.toLocaleString()} {info.item_count === 1 ? 'file' : 'files'},{' '}
+                        {(info.dir_count ?? 0).toLocaleString()} {info.dir_count === 1 ? 'folder' : 'folders'}
+                      </Text>
+                    </MetadataListItem>
+                  )}
                   <MetadataListItem label="Modified">
                     <Text type="code" hasTabularNumbers>
                       {formatDate(info.modified, true)}

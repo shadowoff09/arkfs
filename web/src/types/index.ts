@@ -18,6 +18,8 @@ export interface AuthConfig {
   is_admin: boolean;
   default_theme?: string;
   default_layout?: string;
+  read_only?: boolean;
+  max_upload_mb?: number | null;
 }
 
 export interface UploadTask {
@@ -40,6 +42,26 @@ export interface AdminSettings {
   password_configured: boolean;
   default_theme: string;
   default_layout: string;
+  read_only: boolean;
+  trash_retention_days: number | null;
+  max_upload_mb: number | null;
+  session_ttl_days: number;
+}
+
+export type SortColumn = 'name' | 'size' | 'modified';
+export type SortDirection = 'asc' | 'desc';
+export type DateFormatMode = 'relative' | 'absolute';
+
+export interface UserPreferences {
+  defaultSortBy: SortColumn;
+  defaultSortDir: SortDirection;
+  showHiddenFiles: boolean;
+  dateFormat: DateFormatMode;
+  confirmBeforeTrash: boolean;
+  editorFontSize: number;
+  editorTabSize: 2 | 4;
+  editorWordWrap: boolean;
+  editorMinimap: boolean;
 }
 
 export interface VSCodeThemeRule {
@@ -91,6 +113,7 @@ export interface SearchResultItem {
   path: string;
   is_dir: boolean;
   size: number;
+  match_line?: string;
 }
 
 export interface FileInfo {
@@ -103,6 +126,22 @@ export interface FileInfo {
   created: number | null;
   sha256: string | null;
   md5: string | null;
+  item_count?: number;
+  dir_count?: number;
+}
+
+export interface TrashItem {
+  id: string;
+  name: string;
+  original_path: string;
+  is_dir: boolean;
+  size: number;
+  deleted_at: number;
+}
+
+export interface ClipboardState {
+  mode: 'copy' | 'cut';
+  paths: string[];
 }
 
 export interface SystemMetrics {
@@ -118,4 +157,6 @@ export interface ShareLink {
   created_at: number;
   expires_at: number | null;
   password?: string | null;
+  max_downloads?: number | null;
+  download_count?: number;
 }

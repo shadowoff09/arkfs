@@ -168,7 +168,9 @@ async fn main() {
         .route("/settings", get(auth::admin_get_settings_handler))
         .route("/oidc", post(auth::admin_update_oidc_handler))
         .route("/password", post(auth::admin_update_password_handler))
-        .route("/preferences", post(auth::admin_update_preferences_handler));
+        .route("/preferences", post(auth::admin_update_preferences_handler))
+        .route("/policies", post(auth::admin_update_policies_handler))
+        .route("/sessions/revoke", post(auth::admin_revoke_sessions_handler));
 
     let file_routes = Router::new()
         .route("/files", get(files::list_files))
@@ -192,6 +194,9 @@ async fn main() {
         .route("/batch/zip", post(files::batch_zip))
         .route("/archive/compress", post(files::compress_to_server))
         .route("/archive/extract", post(files::extract_archive))
+        .route("/trash", get(files::list_trash))
+        .route("/trash/restore", post(files::restore_trash))
+        .route("/trash/empty", post(files::empty_trash))
         .route("/shares", get(files::list_shares).post(files::create_share))
         .route("/shares/:token", delete(files::delete_share));
 

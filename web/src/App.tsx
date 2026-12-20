@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { loadUserPreferences } from './utils/preferences';
 import * as stylex from '@stylexjs/stylex';
 import {
   Theme,
@@ -33,9 +34,11 @@ import { SettingsModal } from './components/SettingsModal';
 import { MediaViewerModal, isMediaFile } from './components/MediaViewerModal';
 import { FilePropertiesModal } from './components/FilePropertiesModal';
 import { ShareModal } from './components/ShareModal';
+import { TrashModal } from './components/TrashModal';
 import { CommandPalette } from './components/CommandPalette';
 import type {
   AuthConfig,
+  ClipboardState,
   DirectoryListing,
   ExplorerLayout,
   FileItem,
@@ -100,8 +103,14 @@ function ArkFSContent({
   const [propertiesPath, setPropertiesPath] = useState<string | null>(null);
   const [shareModalPath, setShareModalPath] = useState<string | null>(null);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
+  const [uploadConflict, setUploadConflict] = useState<{
+    files: File[];
+    duplicates: string[];
+  } | null>(null);
 
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [promptValue, setPromptValue] = useState('');
@@ -112,6 +121,7 @@ function ArkFSContent({
   const [isDragging, setIsDragging] = useState(false);
   const dragCounter = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const loadedInitialFolder = useRef(false);
 
   const [layout, setLayout] = useState<ExplorerLayout>(() => {
@@ -389,51 +399,159 @@ function ArkFSContent({
   );
 
   const handleDelete = useCallback(
-    (itemPath: string, name: string) => {
+    async (itemPath: string, name: string) => {
+      const executeDelete = async () => {
+        const res = await fetch(`/api/delete?path=${encodeURIComponent(itemPath)}`, {
+          method: 'DELETE',
+        });
+        if (res.ok) {
+          await loadFolder(currentPath);
+          toast({ body: `Moved "${name}" to Trash` });
+        } else {
+          toast({ body: `Error deleting: ${await res.text()}`, type: 'error' });
+        }
+      };
+
+      if (!loadUserPreferences().confirmBeforeTrash) {
+        await executeDelete();
+        return;
+      }
+
       setConfirmDialog({
-        title: `Delete "${name}"?`,
-        description: 'This action permanently deletes the item from disk.',
-        actionLabel: 'Delete',
+        title: `Move "${name}" to Trash?`,
+        description: 'You can restore this item later from the Trash Bin.',
+        actionLabel: 'Move to Trash',
         actionVariant: 'destructive',
-        onConfirm: async () => {
-          const res = await fetch(`/api/delete?path=${encodeURIComponent(itemPath)}`, {
-            method: 'DELETE',
-          });
-          if (res.ok) {
-            await loadFolder(currentPath);
-          } else {
-            toast({ body: `Error deleting: ${await res.text()}`, type: 'error' });
-          }
-        },
+        onConfirm: executeDelete,
       });
     },
     [currentPath, loadFolder, toast]
   );
 
   const handleBatchDelete = useCallback(
-    (paths: string[]) => {
-      setConfirmDialog({
-        title: `Delete ${paths.length} selected items?`,
-        description: 'This action permanently deletes all selected items from disk.',
-        actionLabel: 'Delete Selected',
-        actionVariant: 'destructive',
-        onConfirm: async () => {
-          try {
-            const res = await fetch('/api/batch/delete', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ paths }),
-            });
-            if (res.ok) {
-              await loadFolder(currentPath);
-            } else {
-              toast({ body: `Error deleting batch: ${await res.text()}`, type: 'error' });
-            }
-          } catch {
-            toast({ body: 'Failed to delete selected items', type: 'error' });
+    async (paths: string[]) => {
+      const executeBatchDelete = async () => {
+        try {
+          const res = await fetch('/api/batch/delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ paths }),
+          });
+          if (res.ok) {
+            await loadFolder(currentPath);
+            toast({ body: `Moved ${paths.length} items to Trash` });
+          } else {
+            toast({ body: `Error deleting batch: ${await res.text()}`, type: 'error' });
           }
-        },
+        } catch {
+          toast({ body: 'Failed to delete selected items', type: 'error' });
+        }
+      };
+
+      if (!loadUserPreferences().confirmBeforeTrash) {
+        await executeBatchDelete();
+        return;
+      }
+
+      setConfirmDialog({
+        title: `Move ${paths.length} selected items to Trash?`,
+        description: 'You can restore these items later from the Trash Bin.',
+        actionLabel: 'Move to Trash',
+        actionVariant: 'destructive',
+        onConfirm: executeBatchDelete,
       });
+    },
+    [currentPath, loadFolder, toast]
+  );
+
+  const handleDuplicate = useCallback(
+    async (itemPath: string) => {
+      try {
+        const res = await fetch('/api/batch/copy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paths: [itemPath], destination: currentPath }),
+        });
+        if (res.ok) {
+          await loadFolder(currentPath);
+          toast({ body: 'Item duplicated' });
+        } else {
+          toast({ body: `Duplicate failed: ${await res.text()}`, type: 'error' });
+        }
+      } catch {
+        toast({ body: 'Failed to duplicate item', type: 'error' });
+      }
+    },
+    [currentPath, loadFolder, toast]
+  );
+
+  const handleCopyItems = useCallback(
+    (paths: string[]) => {
+      setClipboard({ mode: 'copy', paths });
+      toast({
+        body: `Copied ${paths.length} ${paths.length === 1 ? 'item' : 'items'} to clipboard`,
+      });
+    },
+    [toast]
+  );
+
+  const handleCutItems = useCallback(
+    (paths: string[]) => {
+      setClipboard({ mode: 'cut', paths });
+      toast({
+        body: `Cut ${paths.length} ${paths.length === 1 ? 'item' : 'items'} — navigate to destination and paste`,
+      });
+    },
+    [toast]
+  );
+
+  const handlePaste = useCallback(async () => {
+    if (!clipboard || clipboard.paths.length === 0) return;
+    const endpoint = clipboard.mode === 'cut' ? '/api/batch/move' : '/api/batch/copy';
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: clipboard.paths, destination: currentPath }),
+      });
+      if (res.ok) {
+        if (clipboard.mode === 'cut') {
+          setClipboard(null);
+        }
+        await loadFolder(currentPath);
+        toast({
+          body:
+            clipboard.mode === 'cut'
+              ? `Moved ${clipboard.paths.length} items here`
+              : `Pasted ${clipboard.paths.length} items here`,
+        });
+      } else {
+        toast({ body: `Paste failed: ${await res.text()}`, type: 'error' });
+      }
+    } catch {
+      toast({ body: 'Failed to paste items', type: 'error' });
+    }
+  }, [clipboard, currentPath, loadFolder, toast]);
+
+  const handleDropMove = useCallback(
+    async (paths: string[], destination: string) => {
+      try {
+        const res = await fetch('/api/batch/move', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paths, destination }),
+        });
+        if (res.ok) {
+          await loadFolder(currentPath);
+          toast({
+            body: `Moved ${paths.length} ${paths.length === 1 ? 'item' : 'items'} to ${destination || 'root'}`,
+          });
+        } else {
+          toast({ body: `Move failed: ${await res.text()}`, type: 'error' });
+        }
+      } catch {
+        toast({ body: 'Failed to move items', type: 'error' });
+      }
     },
     [currentPath, loadFolder, toast]
   );
@@ -555,18 +673,27 @@ function ArkFSContent({
     [currentPath, loadFolder, openPrompt, toast]
   );
 
-  const uploadFiles = useCallback(
-    (fileList: FileList) => {
-      const files = Array.from(fileList);
+  const performUploads = useCallback(
+    (files: File[], conflictMode: 'overwrite' | 'keep_both' | 'skip') => {
       if (files.length === 0) return;
 
       files.forEach((file) => {
+        const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+        const relParts = rel.split('/').filter(Boolean);
+        const subDir = relParts.length > 1 ? relParts.slice(0, -1).join('/') : '';
+        const targetDir = subDir
+          ? currentPath
+            ? `${currentPath}/${subDir}`
+            : subDir
+          : currentPath;
+        const displayName = rel || file.name;
+
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         setUploadTasks((prev) => [
           ...prev,
           {
             id,
-            filename: file.name,
+            filename: displayName,
             progress: 0,
             status: 'uploading',
             loadedBytes: 0,
@@ -576,8 +703,8 @@ function ArkFSContent({
 
         const xhr = new XMLHttpRequest();
         const url = `/api/file/upload?path=${encodeURIComponent(
-          currentPath
-        )}&filename=${encodeURIComponent(file.name)}`;
+          targetDir
+        )}&filename=${encodeURIComponent(file.name)}&conflict=${conflictMode}`;
 
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) {
@@ -637,16 +764,59 @@ function ArkFSContent({
     [currentPath, loadFolder]
   );
 
+  const uploadFiles = useCallback(
+    (fileList: FileList) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      if (authConfig?.read_only) {
+        toast({ body: 'Instance is in read-only mode. Uploads are disabled.', type: 'error' });
+        return;
+      }
+
+      if (authConfig?.max_upload_mb) {
+        const maxBytes = authConfig.max_upload_mb * 1024 * 1024;
+        const oversized = files.filter((f) => f.size > maxBytes);
+        if (oversized.length > 0) {
+          toast({
+            body: `${oversized[0].name} exceeds the ${authConfig.max_upload_mb} MB upload limit.`,
+            type: 'error',
+          });
+          return;
+        }
+      }
+
+      const existingNames = new Set(items.map((i) => i.name));
+      const duplicates = files
+        .filter((f) => {
+          const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+          const topName = rel ? rel.split('/')[0] : f.name;
+          return existingNames.has(topName);
+        })
+        .map((f) => f.name);
+
+      if (duplicates.length > 0) {
+        setUploadConflict({ files, duplicates });
+        return;
+      }
+
+      performUploads(files, 'overwrite');
+    },
+    [authConfig?.max_upload_mb, authConfig?.read_only, items, performUploads, toast]
+  );
+
   useEffect(() => {
     if (!authConfig?.authenticated) return;
 
     const onDragEnter = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       dragCounter.current += 1;
       setIsDragging(true);
     };
 
     const onDragLeave = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
       dragCounter.current -= 1;
       if (dragCounter.current <= 0) {
@@ -656,16 +826,20 @@ function ArkFSContent({
     };
 
     const onDragOver = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return;
       e.preventDefault();
     };
 
     const onDrop = (e: DragEvent) => {
+      if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) {
+        dragCounter.current = 0;
+        setIsDragging(false);
+        return;
+      }
       e.preventDefault();
       dragCounter.current = 0;
       setIsDragging(false);
-      if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-        uploadFiles(e.dataTransfer.files);
-      }
+      uploadFiles(e.dataTransfer.files);
     };
 
     window.addEventListener('dragenter', onDragEnter);
@@ -708,8 +882,15 @@ function ArkFSContent({
         topNav={
           <Navbar
             fileInputRef={fileInputRef}
+            folderInputRef={folderInputRef}
             onUploadFiles={uploadFiles}
             onOpenSearch={() => setCommandPaletteOpen(true)}
+            onOpenTrash={() => setTrashOpen(true)}
+            onOpenShares={() => {
+              setShareModalPath(null);
+              setShareModalOpen(true);
+            }}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         }
         sideNav={
@@ -720,11 +901,8 @@ function ArkFSContent({
             onNewFile={handleNewFile}
             onNewFolder={handleNewFolder}
             onTriggerUpload={() => fileInputRef.current?.click()}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onOpenShares={() => {
-              setShareModalPath(null);
-              setShareModalOpen(true);
-            }}
+            onTriggerUploadFolder={() => folderInputRef.current?.click()}
+            onDropMove={handleDropMove}
             onLogout={handleLogout}
             showLogout={showLogout}
             username={authConfig.username}
@@ -741,6 +919,7 @@ function ArkFSContent({
             onGoForward={handleGoForward}
             onGoUp={handleGoUp}
             onNavigate={navigateTo}
+            onDropMove={handleDropMove}
             onRefresh={() => loadFolder(currentPath)}
             loading={loading}
           />
@@ -755,8 +934,15 @@ function ArkFSContent({
             onNewFile={handleNewFile}
             onNewFolder={handleNewFolder}
             onTriggerUpload={() => fileInputRef.current?.click()}
+            onTriggerUploadFolder={() => folderInputRef.current?.click()}
             onRefresh={() => loadFolder(currentPath)}
             onRename={handleRename}
+            onDuplicate={handleDuplicate}
+            onCopyItems={handleCopyItems}
+            onCutItems={handleCutItems}
+            onPaste={handlePaste}
+            onDropMove={handleDropMove}
+            clipboard={clipboard}
             onDelete={handleDelete}
             onOpenProperties={(p) => setPropertiesPath(p)}
             onOpenShare={(p) => {
@@ -822,6 +1008,13 @@ function ArkFSContent({
         />
       )}
 
+      {trashOpen && (
+        <TrashModal
+          onClose={() => setTrashOpen(false)}
+          onRestored={() => loadFolder(currentPath)}
+        />
+      )}
+
       <CommandPalette
         isOpen={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
@@ -830,6 +1023,8 @@ function ArkFSContent({
         onNewFile={handleNewFile}
         onNewFolder={handleNewFolder}
         onTriggerUpload={() => fileInputRef.current?.click()}
+        onTriggerUploadFolder={() => folderInputRef.current?.click()}
+        onOpenTrash={() => setTrashOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenShares={() => {
           setShareModalPath(null);
@@ -931,6 +1126,78 @@ function ArkFSContent({
           }
         }}
       />
+
+      <Dialog
+        isOpen={Boolean(uploadConflict)}
+        onOpenChange={(open) => {
+          if (!open) setUploadConflict(null);
+        }}
+        width={460}
+        purpose="form"
+      >
+        {uploadConflict && (
+          <Layout
+            height="auto"
+            header={
+              <DialogHeader
+                title="File Already Exists"
+                subtitle={`${uploadConflict.duplicates.length} ${
+                  uploadConflict.duplicates.length === 1 ? 'file already exists' : 'files already exist'
+                } in this folder (${uploadConflict.duplicates.slice(0, 3).join(', ')}${
+                  uploadConflict.duplicates.length > 3 ? '...' : ''
+                }).`}
+                hasDivider
+                onOpenChange={(open) => {
+                  if (!open) setUploadConflict(null);
+                }}
+              />
+            }
+            content={
+              <LayoutContent padding={5}>
+                <Text type="supporting">
+                  Choose how to handle conflicting files during this upload:
+                </Text>
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter hasDivider>
+                <HStack justify="end" gap={2} width="100%">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    label="Skip Existing"
+                    onClick={() => {
+                      const files = uploadConflict.files;
+                      setUploadConflict(null);
+                      performUploads(files, 'skip');
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    label="Keep Both"
+                    onClick={() => {
+                      const files = uploadConflict.files;
+                      setUploadConflict(null);
+                      performUploads(files, 'keep_both');
+                    }}
+                  />
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    label="Overwrite"
+                    onClick={() => {
+                      const files = uploadConflict.files;
+                      setUploadConflict(null);
+                      performUploads(files, 'overwrite');
+                    }}
+                  />
+                </HStack>
+              </LayoutFooter>
+            }
+          />
+        )}
+      </Dialog>
     </>
   );
 }

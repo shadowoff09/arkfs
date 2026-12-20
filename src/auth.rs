@@ -1,7 +1,7 @@
 use axum::{
     body::Body,
     extract::{Query, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Redirect, Response},
     Json,
@@ -48,6 +48,8 @@ pub struct AuthConfigResponse {
     pub is_admin: bool,
     pub default_theme: String,
     pub default_layout: String,
+    pub read_only: bool,
+    pub max_upload_mb: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +83,10 @@ pub struct AdminSettingsResponse {
     pub password_configured: bool,
     pub default_theme: String,
     pub default_layout: String,
+    pub read_only: bool,
+    pub trash_retention_days: Option<u64>,
+    pub max_upload_mb: Option<u64>,
+    pub session_ttl_days: u64,
 }
 
 #[derive(Deserialize)]
@@ -100,6 +106,36 @@ pub struct UpdatePasswordRequest {
 pub struct UpdatePreferencesRequest {
     pub default_theme: Option<String>,
     pub default_layout: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdatePoliciesRequest {
+    pub read_only: Option<bool>,
+    pub trash_retention_days: Option<Option<u64>>,
+    pub max_upload_mb: Option<Option<u64>>,
+    pub session_ttl_days: Option<u64>,
+}
+
+fn parse_session_cookie(val: &str, current_epoch: u64) -> Option<String> {
+    if val.is_empty() {
+        return None;
+    }
+    if let Some((epoch_str, user)) = val.split_once(':') {
+        if let Ok(epoch) = epoch_str.parse::<u64>() {
+            if epoch == current_epoch && !user.is_empty() {
+                return Some(user.to_string());
+            }
+        }
+        None
+    } else if current_epoch == 0 {
+        Some(val.to_string())
+    } else {
+        None
+    }
+}
+
+fn format_session_cookie(epoch: u64, user: &str) -> String {
+    format!("{}:{}", epoch, user)
 }
 
 pub fn derive_cookie_key(secret: Option<String>) -> Key {
@@ -168,14 +204,31 @@ pub async fn auth_middleware(
     req: axum::extract::Request,
     next: Next,
 ) -> Response {
-    let path = req.uri().path();
+    let path = req.uri().path().to_string();
+    let method = req.method().clone();
 
     // Check if auth is configured
     let state_lock = state.read().await;
     let auth_required = state_lock.password.is_some() || state_lock.oidc.is_some();
     let cookie_key = state_lock.cookie_key.clone();
     let expected_password = state_lock.password.clone();
+    let read_only = state_lock.settings.read_only;
+    let session_epoch = state_lock.settings.session_epoch;
     drop(state_lock);
+
+    if read_only
+        && path.starts_with("/api/")
+        && !path.starts_with("/api/auth/")
+        && !path.starts_with("/api/admin/")
+        && path != "/api/batch/zip"
+        && matches!(method, Method::POST | Method::PUT | Method::DELETE | Method::PATCH)
+    {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"Instance is in read-only mode"}"#))
+            .unwrap();
+    }
 
     if !auth_required {
         return next.run(req).await;
@@ -187,7 +240,7 @@ pub async fn auth_middleware(
 
     let jar = SignedCookieJar::from_headers(&headers, cookie_key);
     if let Some(cookie) = jar.get(SESSION_COOKIE) {
-        if !cookie.value().is_empty() {
+        if parse_session_cookie(cookie.value(), session_epoch).is_some() {
             return next.run(req).await;
         }
     }
@@ -233,13 +286,14 @@ pub async fn auth_config_handler(
 ) -> Json<AuthConfigResponse> {
     let state_lock = state.read().await;
     let jar = SignedCookieJar::from_headers(&headers, state_lock.cookie_key.clone());
+    let session_epoch = state_lock.settings.session_epoch;
     let mut authenticated = false;
     let mut username = None;
 
     if let Some(cookie) = jar.get(SESSION_COOKIE) {
-        if !cookie.value().is_empty() {
+        if let Some(user) = parse_session_cookie(cookie.value(), session_epoch) {
             authenticated = true;
-            username = Some(cookie.value().to_string());
+            username = Some(user);
         }
     }
 
@@ -251,6 +305,8 @@ pub async fn auth_config_handler(
     let is_admin = authenticated;
     let default_theme = state_lock.settings.default_theme.clone();
     let default_layout = state_lock.settings.default_layout.clone();
+    let read_only = state_lock.settings.read_only;
+    let max_upload_mb = state_lock.settings.max_upload_mb;
 
     Json(AuthConfigResponse {
         oidc_enabled: state_lock.oidc.is_some(),
@@ -260,6 +316,8 @@ pub async fn auth_config_handler(
         is_admin,
         default_theme,
         default_layout,
+        read_only,
+        max_upload_mb,
     })
 }
 
@@ -274,15 +332,17 @@ pub async fn auth_login_password_handler(
         .clone()
         .ok_or((StatusCode::BAD_REQUEST, "Password auth not enabled"))?;
     let cookie_key = state_lock.cookie_key.clone();
+    let session_ttl_days = state_lock.settings.session_ttl_days.max(1) as i64;
+    let session_epoch = state_lock.settings.session_epoch;
     drop(state_lock);
 
     if payload.password == expected {
         let jar = SignedCookieJar::from_headers(&headers, cookie_key);
-        let mut cookie = Cookie::new(SESSION_COOKIE, "admin");
+        let mut cookie = Cookie::new(SESSION_COOKIE, format_session_cookie(session_epoch, "admin"));
         cookie.set_path("/");
         cookie.set_http_only(true);
         cookie.set_same_site(SameSite::Lax);
-        cookie.set_max_age(time::Duration::days(7));
+        cookie.set_max_age(time::Duration::days(session_ttl_days));
 
         Ok((jar.add(cookie), StatusCode::OK))
     } else {
@@ -458,11 +518,22 @@ pub async fn auth_oidc_callback_handler(
         }
     }
 
-    let mut sess_cookie = Cookie::new(SESSION_COOKIE, session_user);
+    let (session_ttl_days, session_epoch) = {
+        let state_lock = state.read().await;
+        (
+            state_lock.settings.session_ttl_days.max(1) as i64,
+            state_lock.settings.session_epoch,
+        )
+    };
+
+    let mut sess_cookie = Cookie::new(
+        SESSION_COOKIE,
+        format_session_cookie(session_epoch, &session_user),
+    );
     sess_cookie.set_path("/");
     sess_cookie.set_http_only(true);
     sess_cookie.set_same_site(SameSite::Lax);
-    sess_cookie.set_max_age(time::Duration::days(7));
+    sess_cookie.set_max_age(time::Duration::days(session_ttl_days));
 
     let clean_jar = jar
         .remove(Cookie::from(OIDC_STATE_COOKIE))
@@ -508,6 +579,10 @@ pub async fn admin_get_settings_handler(
         password_configured: state_lock.password.is_some(),
         default_theme: settings.default_theme.clone(),
         default_layout: settings.default_layout.clone(),
+        read_only: settings.read_only,
+        trash_retention_days: settings.trash_retention_days,
+        max_upload_mb: settings.max_upload_mb,
+        session_ttl_days: settings.session_ttl_days.max(1),
     })
 }
 
@@ -610,4 +685,64 @@ pub async fn admin_update_preferences_handler(
     }
 
     Ok(StatusCode::OK)
+}
+
+pub async fn admin_update_policies_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<UpdatePoliciesRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let mut state_lock = state.write().await;
+    let root_dir = state_lock.root_dir.clone();
+
+    if let Some(ro) = payload.read_only {
+        state_lock.settings.read_only = ro;
+    }
+    if let Some(days) = payload.trash_retention_days {
+        state_lock.settings.trash_retention_days = days.filter(|&d| d > 0);
+    }
+    if let Some(mb) = payload.max_upload_mb {
+        state_lock.settings.max_upload_mb = mb.filter(|&m| m > 0);
+    }
+    if let Some(ttl) = payload.session_ttl_days {
+        state_lock.settings.session_ttl_days = ttl.clamp(1, 365);
+    }
+
+    if let Err(e) = save_settings(&root_dir, &state_lock.settings).await {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to save settings: {}", e)));
+    }
+
+    Ok(StatusCode::OK)
+}
+
+pub async fn admin_revoke_sessions_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<(SignedCookieJar, StatusCode), (StatusCode, String)> {
+    let mut state_lock = state.write().await;
+    let root_dir = state_lock.root_dir.clone();
+    let cookie_key = state_lock.cookie_key.clone();
+    let session_ttl_days = state_lock.settings.session_ttl_days.max(1) as i64;
+    state_lock.settings.session_epoch = state_lock.settings.session_epoch.saturating_add(1);
+    let new_epoch = state_lock.settings.session_epoch;
+
+    if let Err(e) = save_settings(&root_dir, &state_lock.settings).await {
+        return Err((StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to save settings: {}", e)));
+    }
+
+    let jar = SignedCookieJar::from_headers(&headers, cookie_key);
+    let current_user = jar
+        .get(SESSION_COOKIE)
+        .and_then(|c| {
+            let v = c.value();
+            v.split_once(':').map(|(_, u)| u.to_string()).or_else(|| Some(v.to_string()))
+        })
+        .unwrap_or_else(|| "admin".to_string());
+
+    let mut cookie = Cookie::new(SESSION_COOKIE, format_session_cookie(new_epoch, &current_user));
+    cookie.set_path("/");
+    cookie.set_http_only(true);
+    cookie.set_same_site(SameSite::Lax);
+    cookie.set_max_age(time::Duration::days(session_ttl_days));
+
+    Ok((jar.add(cookie), StatusCode::OK))
 }

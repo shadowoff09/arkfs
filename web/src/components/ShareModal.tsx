@@ -23,7 +23,8 @@ import {
   Spinner,
   NavIcon,
 } from '@astryxdesign/core';
-import { Share2, Copy, Check, Lock, Trash2, ExternalLink } from 'lucide-react';
+import { Share2, Copy, Check, Lock, Trash2, ExternalLink, QrCode, Download } from 'lucide-react';
+import QRCode from 'qrcode';
 import type { ShareLink } from '../types';
 import { formatDate } from '../utils/format';
 
@@ -52,6 +53,11 @@ const styles = stylex.create({
   listItem: {
     width: '100%',
   },
+  qrImage: {
+    width: 140,
+    height: 140,
+    borderRadius: 6,
+  },
 });
 
 export function ShareModal({ initialPath, onClose }: ShareModalProps) {
@@ -62,6 +68,9 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
   const [path, setPath] = useState(initialPath || '');
   const [expiresInHours, setExpiresInHours] = useState<string>('24');
   const [password, setPassword] = useState('');
+  const [maxDownloads, setMaxDownloads] = useState('');
+  const [qrToken, setQrToken] = useState<string | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,6 +100,7 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
     setError(null);
 
     const hours = Number(expiresInHours);
+    const parsedMax = maxDownloads.trim() ? Number(maxDownloads.trim()) : undefined;
     try {
       const res = await fetch('/api/shares', {
         method: 'POST',
@@ -99,6 +109,10 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
           path: path.trim(),
           expires_in_hours: hours === 0 ? undefined : hours,
           password: password.trim() || undefined,
+          max_downloads:
+            parsedMax && Number.isFinite(parsedMax) && parsedMax > 0
+              ? Math.floor(parsedMax)
+              : undefined,
         }),
       });
 
@@ -108,6 +122,7 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
 
       await fetchShares();
       setPassword('');
+      setMaxDownloads('');
       if (!initialPath) setPath('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create share link');
@@ -130,6 +145,22 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
     navigator.clipboard.writeText(url);
     setCopiedToken(token);
     setTimeout(() => setCopiedToken(null), 2000);
+  };
+
+  const handleToggleQr = async (token: string) => {
+    if (qrToken === token) {
+      setQrToken(null);
+      setQrDataUrl(null);
+      return;
+    }
+    try {
+      const url = `${window.location.origin}/s/${token}`;
+      const dataUrl = await QRCode.toDataURL(url, { width: 220, margin: 1 });
+      setQrToken(token);
+      setQrDataUrl(dataUrl);
+    } catch {
+      // Ignore QR error
+    }
   };
 
   return (
@@ -172,7 +203,7 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
                     isRequired
                   />
 
-                  <Grid columns={2} gap={3}>
+                  <Grid columns={3} gap={3}>
                     <Selector
                       label="Expiration"
                       options={EXPIRATION_OPTIONS}
@@ -183,10 +214,19 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
                     <TextInput
                       type="password"
                       label="Password (Optional)"
-                      placeholder="Leave empty for public"
+                      placeholder="Public if empty"
                       value={password}
                       onChange={setPassword}
                       startIcon={<Lock className={stylex.props(styles.iconXs).className} />}
+                    />
+
+                    <TextInput
+                      type="text"
+                      label="Max Downloads"
+                      placeholder="Unlimited"
+                      value={maxDownloads}
+                      onChange={setMaxDownloads}
+                      startIcon={<Download className={stylex.props(styles.iconXs).className} />}
                     />
                   </Grid>
 
@@ -229,48 +269,72 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
                     const expLabel = share.expires_at
                       ? `Expires ${formatDate(share.expires_at)}`
                       : 'Never expires';
+                    const dlCount = share.download_count ?? 0;
+                    const dlLabel = share.max_downloads
+                      ? `${dlCount}/${share.max_downloads} downloads`
+                      : `${dlCount} downloads`;
 
                     return (
-                      <Item
-                        key={share.token}
-                        xstyle={styles.listItem}
-                        label={share.path}
-                        description={`/s/${share.token} · ${expLabel}`}
-                        endContent={
-                          <HStack gap={1} align="center">
-                            {share.password && <Badge label="Protected" variant="warning" />}
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              label={copiedToken === share.token ? 'Copied' : 'Copy'}
-                              icon={
-                                copiedToken === share.token ? (
-                                  <Check className={stylex.props(styles.iconXs).className} />
-                                ) : (
-                                  <Copy className={stylex.props(styles.iconXs).className} />
-                                )
-                              }
-                              onClick={() => handleCopy(share.token)}
-                            />
-                            <IconButton
-                              size="sm"
-                              variant="ghost"
-                              label={`Open share ${share.path}`}
-                              tooltip="Open Link"
-                              href={shareUrl}
-                              icon={<ExternalLink className={stylex.props(styles.iconXs).className} />}
-                            />
-                            <IconButton
-                              size="sm"
-                              variant="ghost"
-                              label={`Revoke share ${share.path}`}
-                              tooltip="Revoke Share"
-                              icon={<Trash2 className={stylex.props(styles.iconXs).className} />}
-                              onClick={() => handleDeleteShare(share.token)}
-                            />
-                          </HStack>
-                        }
-                      />
+                      <VStack key={share.token} gap={2}>
+                        <Item
+                          xstyle={styles.listItem}
+                          label={share.path}
+                          description={`/s/${share.token} · ${expLabel} · ${dlLabel}`}
+                          endContent={
+                            <HStack gap={1} align="center">
+                              {share.password && <Badge label="Protected" variant="warning" />}
+                              <IconButton
+                                size="sm"
+                                variant={qrToken === share.token ? 'secondary' : 'ghost'}
+                                label={`QR code for ${share.path}`}
+                                tooltip="Show QR Code"
+                                icon={<QrCode className={stylex.props(styles.iconXs).className} />}
+                                onClick={() => handleToggleQr(share.token)}
+                              />
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                label={copiedToken === share.token ? 'Copied' : 'Copy'}
+                                icon={
+                                  copiedToken === share.token ? (
+                                    <Check className={stylex.props(styles.iconXs).className} />
+                                  ) : (
+                                    <Copy className={stylex.props(styles.iconXs).className} />
+                                  )
+                                }
+                                onClick={() => handleCopy(share.token)}
+                              />
+                              <IconButton
+                                size="sm"
+                                variant="ghost"
+                                label={`Open share ${share.path}`}
+                                tooltip="Open Link"
+                                href={shareUrl}
+                                icon={<ExternalLink className={stylex.props(styles.iconXs).className} />}
+                              />
+                              <IconButton
+                                size="sm"
+                                variant="ghost"
+                                label={`Revoke share ${share.path}`}
+                                tooltip="Revoke Share"
+                                icon={<Trash2 className={stylex.props(styles.iconXs).className} />}
+                                onClick={() => handleDeleteShare(share.token)}
+                              />
+                            </HStack>
+                          }
+                        />
+                        {qrToken === share.token && qrDataUrl && (
+                          <Center padding={3}>
+                            <VStack gap={1} align="center">
+                              <img
+                                src={qrDataUrl}
+                                alt={`QR code for ${share.path}`}
+                                className={stylex.props(styles.qrImage).className}
+                              />
+                            </VStack>
+                          </Center>
+                        )}
+                      </VStack>
                     );
                   })}
                 </List>

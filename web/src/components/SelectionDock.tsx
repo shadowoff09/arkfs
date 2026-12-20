@@ -21,12 +21,16 @@ import {
   FolderInput,
   Trash2,
   X,
+  Copy,
+  Scissors,
 } from 'lucide-react';
 
 interface SelectionDockProps {
   selectedCount: number;
   onDownloadZip: () => void;
   onCompress: () => void;
+  onCopy: () => void;
+  onCut: () => void;
   onMove: () => void;
   onDelete: () => void;
   onClear: () => void;
@@ -63,6 +67,8 @@ export const SelectionDock = memo(function SelectionDock({
   selectedCount,
   onDownloadZip,
   onCompress,
+  onCopy,
+  onCut,
   onMove,
   onDelete,
   onClear,
@@ -102,6 +108,24 @@ export const SelectionDock = memo(function SelectionDock({
         tooltip="Compress items to zip on server"
         icon={<Archive className={stylex.props(styles.iconXs).className} />}
         onClick={onCompress}
+      />
+
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Copy"
+        tooltip="Copy selected items (Ctrl+C)"
+        icon={<Copy className={stylex.props(styles.iconXs).className} />}
+        onClick={onCopy}
+      />
+
+      <Button
+        size="sm"
+        variant="secondary"
+        label="Cut"
+        tooltip="Cut selected items (Ctrl+X)"
+        icon={<Scissors className={stylex.props(styles.iconXs).className} />}
+        onClick={onCut}
       />
 
       <Button

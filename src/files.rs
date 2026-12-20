@@ -50,6 +50,8 @@ pub struct SearchResultItem {
     pub path: String,
     pub is_dir: bool,
     pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_line: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -68,6 +70,10 @@ pub struct FileInfoResponse {
     pub created: Option<u64>,
     pub sha256: Option<String>,
     pub md5: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dir_count: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -81,6 +87,7 @@ pub struct SystemMetricsResponse {
 #[derive(Deserialize)]
 pub struct PathQuery {
     pub path: Option<String>,
+    pub permanent: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -92,12 +99,14 @@ pub struct InfoQuery {
 #[derive(Deserialize)]
 pub struct SearchQuery {
     pub q: String,
+    pub content: Option<bool>,
 }
 
 #[derive(Deserialize)]
 pub struct UploadQuery {
     pub path: Option<String>,
     pub filename: String,
+    pub conflict: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -114,6 +123,27 @@ pub struct RenameRequest {
 #[derive(Deserialize)]
 pub struct BatchDeleteRequest {
     pub paths: Vec<String>,
+    pub permanent: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TrashItem {
+    pub id: String,
+    pub name: String,
+    pub original_path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub deleted_at: u64,
+}
+
+#[derive(Deserialize)]
+pub struct TrashIdsRequest {
+    pub ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct TrashEmptyRequest {
+    pub ids: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +169,7 @@ pub struct CreateShareRequest {
     pub path: String,
     pub expires_in_hours: Option<u64>,
     pub password: Option<String>,
+    pub max_downloads: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -202,8 +233,8 @@ pub async fn list_files(
     while let Ok(Some(entry)) = dir_entries.next_entry().await {
         let name = entry.file_name().to_string_lossy().to_string();
 
-        // Hide internal configuration file from file explorer
-        if name == ".arkfs_config.json" {
+        // Hide internal configuration and trash directory from file explorer
+        if name == ".arkfs_config.json" || name == ".arkfs_trash" {
             continue;
         }
 
@@ -279,7 +310,13 @@ pub async fn upload_file(
     Query(query): Query<UploadQuery>,
     body: Body,
 ) -> Result<StatusCode, (StatusCode, String)> {
-    let root_dir = state.read().await.root_dir.clone();
+    let (root_dir, max_upload_bytes) = {
+        let s = state.read().await;
+        (
+            s.root_dir.clone(),
+            s.settings.max_upload_mb.map(|mb| mb.saturating_mul(1024 * 1024)),
+        )
+    };
     let rel_dir = query.path.unwrap_or_default();
     let target_dir = resolve_safe_path(&root_dir, &rel_dir)
         .map_err(|(code, msg)| (code, msg.to_string()))?;
@@ -289,7 +326,34 @@ pub async fn upload_file(
         return Err((StatusCode::BAD_REQUEST, "Invalid filename".into()));
     }
 
-    let file_path = target_dir.join(filename);
+    let mut file_path = target_dir.join(filename);
+    if file_path.exists() {
+        match query.conflict.as_deref() {
+            Some("skip") => return Ok(StatusCode::OK),
+            Some("keep_both") => {
+                let path_obj = Path::new(filename);
+                let stem = path_obj
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(filename);
+                let ext = path_obj
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| format!(".{}", e))
+                    .unwrap_or_default();
+                let mut counter = 1usize;
+                loop {
+                    let candidate = target_dir.join(format!("{} ({}){}", stem, counter, ext));
+                    if !candidate.exists() {
+                        file_path = candidate;
+                        break;
+                    }
+                    counter += 1;
+                }
+            }
+            _ => {}
+        }
+    }
 
     if !target_dir.exists() {
         fs::create_dir_all(&target_dir)
@@ -302,6 +366,7 @@ pub async fn upload_file(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     let mut body_stream = body.into_data_stream();
+    let mut written: u64 = 0;
     while let Some(chunk_result) = body_stream.next().await {
         let chunk = chunk_result.map_err(|e| {
             (
@@ -309,6 +374,17 @@ pub async fn upload_file(
                 format!("Stream read error: {}", e),
             )
         })?;
+        written = written.saturating_add(chunk.len() as u64);
+        if let Some(limit) = max_upload_bytes {
+            if written > limit {
+                drop(dest_file);
+                let _ = fs::remove_file(&file_path).await;
+                return Err((
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!("File exceeds maximum upload size of {} MB", limit / (1024 * 1024)),
+                ));
+            }
+        }
         dest_file.write_all(&chunk).await.map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -490,6 +566,107 @@ pub async fn rename_item(
     Ok(StatusCode::OK)
 }
 
+fn trash_dir_for(root_dir: &Path) -> PathBuf {
+    root_dir.join(".arkfs_trash")
+}
+
+fn trash_manifest_path(root_dir: &Path) -> PathBuf {
+    trash_dir_for(root_dir).join("manifest.json")
+}
+
+async fn load_trash_manifest(root_dir: &Path) -> Vec<TrashItem> {
+    let manifest = trash_manifest_path(root_dir);
+    if let Ok(bytes) = fs::read(&manifest).await {
+        if let Ok(items) = serde_json::from_slice::<Vec<TrashItem>>(&bytes) {
+            return items;
+        }
+    }
+    Vec::new()
+}
+
+async fn save_trash_manifest(root_dir: &Path, items: &[TrashItem]) -> std::io::Result<()> {
+    let tdir = trash_dir_for(root_dir);
+    if !tdir.exists() {
+        fs::create_dir_all(&tdir).await?;
+    }
+    let json = serde_json::to_vec_pretty(items)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+    fs::write(trash_manifest_path(root_dir), json).await
+}
+
+async fn move_to_trash(root_dir: &Path, target: &Path, rel_path: &str) -> Result<(), (StatusCode, String)> {
+    let tdir = trash_dir_for(root_dir);
+    if !tdir.exists() {
+        fs::create_dir_all(&tdir)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+
+    let meta = fs::metadata(target)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let is_dir = meta.is_dir();
+    let size = if is_dir {
+        let t = target.to_path_buf();
+        tokio::task::spawn_blocking(move || dir_stats_sync(&t).0)
+            .await
+            .unwrap_or(0)
+    } else {
+        meta.len()
+    };
+
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "item".to_string());
+    let id = format!(
+        "{}_{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis(),
+        generate_share_token()
+    );
+    let trash_target = tdir.join(&id);
+
+    if fs::rename(target, &trash_target).await.is_err() {
+        // Fallback across filesystems: copy then delete
+        let src = target.to_path_buf();
+        let dst = trash_target.clone();
+        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+            if src.is_dir() {
+                copy_dir_recursive_sync(&src, &dst)?;
+                std::fs::remove_dir_all(&src)?;
+            } else {
+                std::fs::copy(&src, &dst)?;
+                std::fs::remove_file(&src)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+
+    let mut manifest = load_trash_manifest(root_dir).await;
+    manifest.push(TrashItem {
+        id,
+        name,
+        original_path: rel_path.trim_start_matches('/').to_string(),
+        is_dir,
+        size,
+        deleted_at: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs(),
+    });
+    save_trash_manifest(root_dir, &manifest)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(())
+}
+
 pub async fn delete_item(
     State(state): State<Arc<AppState>>,
     Query(query): Query<PathQuery>,
@@ -507,14 +684,18 @@ pub async fn delete_item(
         return Err((StatusCode::NOT_FOUND, "Item not found".into()));
     }
 
-    if target.is_dir() {
-        fs::remove_dir_all(&target)
-            .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if query.permanent.unwrap_or(false) {
+        if target.is_dir() {
+            fs::remove_dir_all(&target)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        } else {
+            fs::remove_file(&target)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        }
     } else {
-        fs::remove_file(&target)
-            .await
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        move_to_trash(&root_dir, &target, &rel_path).await?;
     }
 
     Ok(StatusCode::OK)
@@ -529,25 +710,176 @@ pub async fn batch_delete(
     Json(payload): Json<BatchDeleteRequest>,
 ) -> Result<StatusCode, (StatusCode, String)> {
     let root_dir = state.read().await.root_dir.clone();
+    let permanent = payload.permanent.unwrap_or(false);
     for rel in payload.paths {
         let target = resolve_safe_path(&root_dir, &rel)
             .map_err(|(code, msg)| (code, msg.to_string()))?;
         if target == root_dir || !target.exists() {
             continue;
         }
-        if target.file_name().and_then(|n| n.to_str()) == Some(".arkfs_config.json") {
-            continue;
+        if let Some(name) = target.file_name().and_then(|n| n.to_str()) {
+            if name == ".arkfs_config.json" || name == ".arkfs_trash" {
+                continue;
+            }
         }
-        if target.is_dir() {
-            fs::remove_dir_all(&target)
-                .await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if permanent {
+            if target.is_dir() {
+                fs::remove_dir_all(&target)
+                    .await
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            } else {
+                fs::remove_file(&target)
+                    .await
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            }
         } else {
-            fs::remove_file(&target)
-                .await
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            move_to_trash(&root_dir, &target, &rel).await?;
         }
     }
+    Ok(StatusCode::OK)
+}
+
+pub async fn list_trash(
+    State(state): State<Arc<AppState>>,
+) -> Json<Vec<TrashItem>> {
+    let (root_dir, retention_days) = {
+        let s = state.read().await;
+        (s.root_dir.clone(), s.settings.trash_retention_days)
+    };
+    let mut items = load_trash_manifest(&root_dir).await;
+    let tdir = trash_dir_for(&root_dir);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let cutoff = retention_days.map(|d| now.saturating_sub(d.saturating_mul(86400)));
+    let mut changed = false;
+
+    let mut kept = Vec::with_capacity(items.len());
+    for item in items.drain(..) {
+        let entry_path = tdir.join(&item.id);
+        if !entry_path.exists() {
+            changed = true;
+            continue;
+        }
+        if let Some(cutoff_ts) = cutoff {
+            if item.deleted_at < cutoff_ts {
+                if entry_path.is_dir() {
+                    let _ = fs::remove_dir_all(&entry_path).await;
+                } else {
+                    let _ = fs::remove_file(&entry_path).await;
+                }
+                changed = true;
+                continue;
+            }
+        }
+        kept.push(item);
+    }
+
+    if changed {
+        let _ = save_trash_manifest(&root_dir, &kept).await;
+    }
+
+    kept.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
+    Json(kept)
+}
+
+pub async fn restore_trash(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<TrashIdsRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
+    let tdir = trash_dir_for(&root_dir);
+    let mut manifest = load_trash_manifest(&root_dir).await;
+    let mut remaining = Vec::with_capacity(manifest.len());
+
+    for item in manifest.drain(..) {
+        if !payload.ids.contains(&item.id) {
+            remaining.push(item);
+            continue;
+        }
+        let src = tdir.join(&item.id);
+        if !src.exists() {
+            continue;
+        }
+        let mut dst = resolve_safe_path(&root_dir, &item.original_path)
+            .map_err(|(code, msg)| (code, msg.to_string()))?;
+        if let Some(parent) = dst.parent() {
+            if !parent.exists() {
+                fs::create_dir_all(parent)
+                    .await
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            }
+        }
+        if dst.exists() {
+            let parent = dst.parent().unwrap_or(&root_dir).to_path_buf();
+            let stem = dst
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("restored");
+            let ext = dst
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| format!(".{}", e))
+                .unwrap_or_default();
+            let mut counter = 1usize;
+            loop {
+                let candidate = parent.join(format!("{} (restored{}){}", stem, if counter == 1 { String::new() } else { format!(" {}", counter) }, ext));
+                if !candidate.exists() {
+                    dst = candidate;
+                    break;
+                }
+                counter += 1;
+            }
+        }
+        fs::rename(&src, &dst)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    }
+
+    save_trash_manifest(&root_dir, &remaining)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    Ok(StatusCode::OK)
+}
+
+pub async fn empty_trash(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<TrashEmptyRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let root_dir = state.read().await.root_dir.clone();
+    let tdir = trash_dir_for(&root_dir);
+    let mut manifest = load_trash_manifest(&root_dir).await;
+    let mut remaining = Vec::new();
+
+    for item in manifest.drain(..) {
+        let should_delete = match &payload.ids {
+            Some(ids) => ids.contains(&item.id),
+            None => true,
+        };
+        if !should_delete {
+            remaining.push(item);
+            continue;
+        }
+        let target = tdir.join(&item.id);
+        if target.exists() {
+            if target.is_dir() {
+                fs::remove_dir_all(&target)
+                    .await
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            } else {
+                fs::remove_file(&target)
+                    .await
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            }
+        }
+    }
+
+    save_trash_manifest(&root_dir, &remaining)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
     Ok(StatusCode::OK)
 }
 
@@ -627,10 +959,30 @@ pub async fn batch_copy(
         for src in targets {
             if let Some(name) = src.file_name() {
                 let mut dst = dst_dir.join(name);
-                if dst == src {
+                if dst == src || dst.exists() {
                     let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("copy");
-                    let ext = src.extension().and_then(|e| e.to_str()).map(|e| format!(".{}", e)).unwrap_or_default();
-                    dst = dst_dir.join(format!("{}_copy{}", stem, ext));
+                    let ext = if src.is_dir() {
+                        String::new()
+                    } else {
+                        src.extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| format!(".{}", e))
+                            .unwrap_or_default()
+                    };
+                    let mut counter = 1usize;
+                    loop {
+                        let suffix = if counter == 1 {
+                            " (copy)".to_string()
+                        } else {
+                            format!(" (copy {})", counter)
+                        };
+                        let candidate = dst_dir.join(format!("{}{}{}", stem, suffix, ext));
+                        if !candidate.exists() {
+                            dst = candidate;
+                            break;
+                        }
+                        counter += 1;
+                    }
                 }
                 if src.is_dir() {
                     copy_dir_recursive_sync(&src, &dst)?;
@@ -889,10 +1241,60 @@ pub async fn extract_archive(
 // Recursive Search
 // ---------------------------------------------------------------------
 
+fn dir_stats_sync(dir: &Path) -> (u64, u64, u64) {
+    let mut total_size = 0u64;
+    let mut file_count = 0u64;
+    let mut dir_count = 0u64;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return (0, 0, 0),
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == ".arkfs_config.json" || name == ".arkfs_trash" {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_dir() {
+                dir_count += 1;
+                let (sub_size, sub_files, sub_dirs) = dir_stats_sync(&entry.path());
+                total_size += sub_size;
+                file_count += sub_files;
+                dir_count += sub_dirs;
+            } else {
+                file_count += 1;
+                total_size += meta.len();
+            }
+        }
+    }
+    (total_size, file_count, dir_count)
+}
+
+fn find_content_match(path: &Path, query: &str) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > 512 * 1024 {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.iter().take(1024).any(|&b| b == 0) {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    for (idx, line) in text.lines().enumerate() {
+        if line.to_lowercase().contains(query) {
+            let trimmed = line.trim();
+            let snippet: String = trimmed.chars().take(120).collect();
+            return Some(format!("L{}: {}", idx + 1, snippet));
+        }
+    }
+    None
+}
+
 fn search_recursive_sync(
     root: &Path,
     current: &Path,
     query: &str,
+    search_content: bool,
     results: &mut Vec<SearchResultItem>,
     max_results: usize,
 ) {
@@ -908,25 +1310,35 @@ fn search_recursive_sync(
             break;
         }
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == ".arkfs_config.json" || name == ".git" || name == "node_modules" {
+        if name == ".arkfs_config.json" || name == ".arkfs_trash" || name == ".git" || name == "node_modules" {
             continue;
         }
         let path = entry.path();
         let meta = entry.metadata().ok();
         let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-        if name.to_lowercase().contains(query) {
+        let size = meta.map(|m| m.len()).unwrap_or(0);
+
+        let name_matches = name.to_lowercase().contains(query);
+        let content_match = if !is_dir && search_content && !name_matches {
+            find_content_match(&path, query)
+        } else {
+            None
+        };
+
+        if name_matches || content_match.is_some() {
             if let Ok(rel) = path.strip_prefix(root) {
                 let rel_str = rel.to_string_lossy().replace('\\', "/");
                 results.push(SearchResultItem {
                     name,
                     path: rel_str,
                     is_dir,
-                    size: meta.map(|m| m.len()).unwrap_or(0),
+                    size,
+                    match_line: content_match,
                 });
             }
         }
         if is_dir {
-            search_recursive_sync(root, &path, query, results, max_results);
+            search_recursive_sync(root, &path, query, search_content, results, max_results);
         }
     }
 }
@@ -939,10 +1351,11 @@ pub async fn search_files(
     if q.is_empty() {
         return Ok(Json(SearchResponse { results: vec![] }));
     }
+    let search_content = query.content.unwrap_or(false);
     let root_dir = state.read().await.root_dir.clone();
     let results = tokio::task::spawn_blocking(move || {
         let mut res = Vec::new();
-        search_recursive_sync(&root_dir, &root_dir, &q, &mut res, 100);
+        search_recursive_sync(&root_dir, &root_dir, &q, search_content, &mut res, 100);
         res
     })
     .await
@@ -971,7 +1384,15 @@ pub async fn get_file_info(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let is_dir = meta.is_dir();
-    let size = meta.len();
+    let (size, item_count, dir_count) = if is_dir {
+        let t_clone = target.clone();
+        let (total_sz, files_cnt, dirs_cnt) = tokio::task::spawn_blocking(move || dir_stats_sync(&t_clone))
+            .await
+            .unwrap_or((meta.len(), 0, 0));
+        (total_sz, Some(files_cnt), Some(dirs_cnt))
+    } else {
+        (meta.len(), None, None)
+    };
     let modified = meta
         .modified()
         .ok()
@@ -1028,6 +1449,8 @@ pub async fn get_file_info(
         created,
         sha256,
         md5,
+        item_count,
+        dir_count,
     }))
 }
 
@@ -1134,6 +1557,8 @@ pub async fn create_share(
         created_at: now,
         expires_at,
         password: payload.password.filter(|p| !p.trim().is_empty()),
+        max_downloads: payload.max_downloads.filter(|&m| m > 0),
+        download_count: 0,
     };
 
     let mut state_lock = state.write().await;
@@ -1189,6 +1614,12 @@ pub async fn public_share_handler(
         }
     }
 
+    if let Some(max) = share.max_downloads {
+        if share.download_count >= max {
+            return Err((StatusCode::GONE, "Share link download limit reached".to_string()));
+        }
+    }
+
     if let Some(expected_pw) = &share.password {
         let provided = query.password.as_deref().unwrap_or("");
         if provided != expected_pw {
@@ -1216,6 +1647,14 @@ button{{width:100%;padding:0.6rem;border-radius:0.5rem;border:none;background:#3
 
     if !target.exists() || !target.is_file() {
         return Err((StatusCode::NOT_FOUND, "Shared file no longer exists".to_string()));
+    }
+
+    {
+        let mut state_lock = state.write().await;
+        if let Some(s) = state_lock.settings.shares.iter_mut().find(|s| s.token == token) {
+            s.download_count += 1;
+        }
+        let _ = save_settings(&root_dir, &state_lock.settings).await;
     }
 
     serve_file_with_range(&target, &headers, true).await

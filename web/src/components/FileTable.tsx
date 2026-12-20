@@ -62,10 +62,16 @@ import {
   Upload,
   RefreshCw,
   Copy,
+  Scissors,
+  ClipboardPaste,
+  CopyPlus,
+  FolderUp,
 } from 'lucide-react';
-import type { ExplorerLayout, FileItem } from '../types';
+import type { ClipboardState, ExplorerLayout, FileItem } from '../types';
 import { FileIcon, getFileCategory, getFileExtensionTag } from './FileIcon';
 import { formatBytes, formatDate, formatRelativeTime, isArchiveFile } from '../utils/format';
+import { loadUserPreferences, subscribeUserPreferences } from '../utils/preferences';
+import type { UserPreferences } from '../types';
 import { SelectionDock } from './SelectionDock';
 
 interface FileTableProps {
@@ -78,8 +84,15 @@ interface FileTableProps {
   onNewFile: () => void;
   onNewFolder: () => void;
   onTriggerUpload: () => void;
+  onTriggerUploadFolder: () => void;
   onRefresh: () => void;
   onRename: (itemPath: string, currentName: string) => void;
+  onDuplicate: (itemPath: string) => void;
+  onCopyItems: (paths: string[]) => void;
+  onCutItems: (paths: string[]) => void;
+  onPaste: () => void;
+  onDropMove: (paths: string[], dest: string) => void;
+  clipboard: ClipboardState | null;
   onDelete: (itemPath: string, name: string) => void;
   onOpenProperties: (path: string) => void;
   onOpenShare: (path: string) => void;
@@ -276,6 +289,9 @@ function buildItemContextMenu(
     onOpenShare,
     onOpenProperties,
     onRename,
+    onDuplicate,
+    onCopyItem,
+    onCutItem,
     onDelete,
   }: {
     onOpen: (row: FileRow) => void;
@@ -283,6 +299,9 @@ function buildItemContextMenu(
     onOpenShare: (path: string) => void;
     onOpenProperties: (path: string) => void;
     onRename: (path: string, name: string) => void;
+    onDuplicate: (path: string) => void;
+    onCopyItem: (path: string) => void;
+    onCutItem: (path: string) => void;
     onDelete: (path: string, name: string) => void;
   }
 ): ContextMenuOption[] {
@@ -319,12 +338,32 @@ function buildItemContextMenu(
     );
   }
   items.push(
+    { type: 'divider' },
+    {
+      id: 'copy-item',
+      label: 'Copy',
+      icon: Copy,
+      onClick: () => onCopyItem(row.itemPath),
+    },
+    {
+      id: 'cut-item',
+      label: 'Cut',
+      icon: Scissors,
+      onClick: () => onCutItem(row.itemPath),
+    },
+    {
+      id: 'duplicate',
+      label: 'Duplicate',
+      icon: CopyPlus,
+      onClick: () => onDuplicate(row.itemPath),
+    },
     {
       id: 'copy-path',
       label: 'Copy path',
       icon: Copy,
       onClick: () => navigator.clipboard.writeText(`/${row.itemPath}`),
     },
+    { type: 'divider' },
     {
       id: 'properties',
       label: 'Properties',
@@ -358,6 +397,11 @@ const GridFileCard = memo(function GridFileCard({
   onOpenShare,
   onOpenProperties,
   onRename,
+  onDuplicate,
+  onCopyItem,
+  onCutItem,
+  onDropMove,
+  selectedPaths,
   onDelete,
 }: {
   row: FileRow;
@@ -368,6 +412,11 @@ const GridFileCard = memo(function GridFileCard({
   onOpenShare: (path: string) => void;
   onOpenProperties: (path: string) => void;
   onRename: (path: string, name: string) => void;
+  onDuplicate: (path: string) => void;
+  onCopyItem: (path: string) => void;
+  onCutItem: (path: string) => void;
+  onDropMove: (paths: string[], dest: string) => void;
+  selectedPaths: string[];
   onDelete: (path: string, name: string) => void;
 }) {
   const menuItems = useMemo<DropdownMenuOption[]>(() => {
@@ -432,14 +481,44 @@ const GridFileCard = memo(function GridFileCard({
         onOpenShare,
         onOpenProperties,
         onRename,
+        onDuplicate,
+        onCopyItem,
+        onCutItem,
         onDelete,
       }),
-    [row, onOpen, onExtractArchive, onOpenShare, onOpenProperties, onRename, onDelete]
+    [row, onOpen, onExtractArchive, onOpenShare, onOpenProperties, onRename, onDuplicate, onCopyItem, onCutItem, onDelete]
   );
 
   return (
     <VStack
       gap={0}
+      draggable
+      onDragStart={(e: React.DragEvent) => {
+        const payload = isSelected && selectedPaths.length > 0 ? selectedPaths : [row.itemPath];
+        e.dataTransfer.setData('application/x-arkfs-paths', JSON.stringify(payload));
+        e.dataTransfer.effectAllowed = 'move';
+      }}
+      onDragOver={(e: React.DragEvent) => {
+        if (row.is_dir && e.dataTransfer.types.includes('application/x-arkfs-paths')) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onDrop={(e: React.DragEvent) => {
+        if (!row.is_dir) return;
+        const raw = e.dataTransfer.getData('application/x-arkfs-paths');
+        if (!raw) return;
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          const paths: string[] = JSON.parse(raw);
+          if (Array.isArray(paths) && paths.length > 0 && !paths.includes(row.itemPath)) {
+            onDropMove(paths, row.itemPath);
+          }
+        } catch {
+          // Ignore
+        }
+      }}
       onContextMenu={(e: React.MouseEvent) => {
         e.stopPropagation();
       }}
@@ -516,8 +595,15 @@ export const FileTable = memo(function FileTable({
   onNewFile,
   onNewFolder,
   onTriggerUpload,
+  onTriggerUploadFolder,
   onRefresh,
   onRename,
+  onDuplicate,
+  onCopyItems,
+  onCutItems,
+  onPaste,
+  onDropMove,
+  clipboard,
   onDelete,
   onOpenProperties,
   onOpenShare,
@@ -532,6 +618,11 @@ export const FileTable = memo(function FileTable({
   const deferredFilter = useDeferredValue(debouncedFilter);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const isCompactViewport = useMediaQuery('(max-width: 640px)');
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() => loadUserPreferences());
+
+  useEffect(() => {
+    return subscribeUserPreferences(setUserPrefs);
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -541,13 +632,23 @@ export const FileTable = memo(function FileTable({
   }, [filterInput]);
 
   const rows = useMemo<FileRow[]>(() => {
+    const visibleItems = userPrefs.showHiddenFiles
+      ? items
+      : items.filter((item) => !item.name.startsWith('.'));
     const filtered = deferredFilter
-      ? items.filter((item) => item.name.toLowerCase().includes(deferredFilter))
-      : items;
+      ? visibleItems.filter((item) => item.name.toLowerCase().includes(deferredFilter))
+      : visibleItems;
 
+    const dirMultiplier = userPrefs.defaultSortDir === 'desc' ? -1 : 1;
     const sorted = [...filtered].sort((a, b) => {
-      if (a.is_dir === b.is_dir) return a.name.localeCompare(b.name);
-      return a.is_dir ? -1 : 1;
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+      if (userPrefs.defaultSortBy === 'size') {
+        return (a.size - b.size) * dirMultiplier;
+      }
+      if (userPrefs.defaultSortBy === 'modified') {
+        return ((a.modified ?? 0) - (b.modified ?? 0)) * dirMultiplier;
+      }
+      return a.name.localeCompare(b.name) * dirMultiplier;
     });
 
     return sorted.map((item) => {
@@ -567,7 +668,7 @@ export const FileTable = memo(function FileTable({
         extensionTag,
       };
     });
-  }, [items, deferredFilter, currentPath]);
+  }, [items, deferredFilter, currentPath, userPrefs.showHiddenFiles, userPrefs.defaultSortBy, userPrefs.defaultSortDir]);
 
   const comparators = useMemo(
     () => ({
@@ -618,6 +719,40 @@ export const FileTable = memo(function FileTable({
     [selectionState.selectedKeys]
   );
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === 'F2' && selectedArray.length === 1) {
+        e.preventDefault();
+        const targetPath = selectedArray[0];
+        const row = sortedData.find((r) => r.itemPath === targetPath);
+        if (row) onRename(row.itemPath, row.name);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectedArray.length > 0) {
+        e.preventDefault();
+        onCopyItems(selectedArray);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x' && selectedArray.length > 0) {
+        e.preventDefault();
+        onCutItems(selectedArray);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clipboard && clipboard.paths.length > 0) {
+        e.preventDefault();
+        onPaste();
+      } else if (e.key === 'Escape' && selectedArray.length > 0) {
+        setSelectedKeys(new Set());
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedArray, sortedData, clipboard, onRename, onCopyItems, onCutItems, onPaste]);
+
   const handleOpenRow = (row: FileRow) => {
     if (row.is_dir) {
       selectionState.clearSelection();
@@ -652,8 +787,8 @@ export const FileTable = memo(function FileTable({
     return { folderRows: folders, fileRows: files };
   }, [sortedData]);
 
-  const folderContextMenuItems = useMemo<ContextMenuOption[]>(
-    () => [
+  const folderContextMenuItems = useMemo<ContextMenuOption[]>(() => {
+    const base: ContextMenuOption[] = [
       {
         id: 'new-file',
         label: 'New File...',
@@ -672,6 +807,25 @@ export const FileTable = memo(function FileTable({
         icon: Upload,
         onClick: onTriggerUpload,
       },
+      {
+        id: 'upload-folder',
+        label: 'Upload Folder...',
+        icon: FolderUp,
+        onClick: onTriggerUploadFolder,
+      },
+    ];
+    if (clipboard && clipboard.paths.length > 0) {
+      base.push(
+        { type: 'divider' },
+        {
+          id: 'paste',
+          label: `Paste ${clipboard.paths.length} ${clipboard.paths.length === 1 ? 'item' : 'items'} (${clipboard.mode === 'cut' ? 'Move' : 'Copy'})`,
+          icon: ClipboardPaste,
+          onClick: onPaste,
+        }
+      );
+    }
+    base.push(
       { type: 'divider' },
       {
         id: 'copy-folder-path',
@@ -684,10 +838,10 @@ export const FileTable = memo(function FileTable({
         label: 'Refresh',
         icon: RefreshCw,
         onClick: onRefresh,
-      },
-    ],
-    [currentPath, onNewFile, onNewFolder, onTriggerUpload, onRefresh]
-  );
+      }
+    );
+    return base;
+  }, [currentPath, clipboard, onNewFile, onNewFolder, onTriggerUpload, onTriggerUploadFolder, onPaste, onRefresh]);
 
   const columns = useMemo<TableColumn<FileRow>[]>(
     () => [
@@ -701,6 +855,36 @@ export const FileTable = memo(function FileTable({
             gap={0}
             align="center"
             xstyle={styles.contextTriggerRow}
+            draggable
+            onDragStart={(e: React.DragEvent) => {
+              const payload =
+                selectedKeys.has(row.itemPath) && selectedArray.length > 0
+                  ? selectedArray
+                  : [row.itemPath];
+              e.dataTransfer.setData('application/x-arkfs-paths', JSON.stringify(payload));
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={(e: React.DragEvent) => {
+              if (row.is_dir && e.dataTransfer.types.includes('application/x-arkfs-paths')) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}
+            onDrop={(e: React.DragEvent) => {
+              if (!row.is_dir) return;
+              const raw = e.dataTransfer.getData('application/x-arkfs-paths');
+              if (!raw) return;
+              e.preventDefault();
+              e.stopPropagation();
+              try {
+                const paths: string[] = JSON.parse(raw);
+                if (Array.isArray(paths) && paths.length > 0 && !paths.includes(row.itemPath)) {
+                  onDropMove(paths, row.itemPath);
+                }
+              } catch {
+                // Ignore
+              }
+            }}
             onContextMenu={(e: React.MouseEvent) => {
               e.stopPropagation();
             }}
@@ -712,6 +896,9 @@ export const FileTable = memo(function FileTable({
                 onOpenShare,
                 onOpenProperties,
                 onRename,
+                onDuplicate,
+                onCopyItem: (p) => onCopyItems([p]),
+                onCutItem: (p) => onCutItems([p]),
                 onDelete,
               })}
               size="sm"
@@ -762,7 +949,9 @@ export const FileTable = memo(function FileTable({
         renderCell: (row) => (
           <Tooltip content={formatDate(row.modified, true)}>
             <Text type="supporting" hasTabularNumbers>
-              {formatRelativeTime(row.modified)}
+              {userPrefs.dateFormat === 'absolute'
+                ? formatDate(row.modified, false)
+                : formatRelativeTime(row.modified)}
             </Text>
           </Tooltip>
         ),
@@ -785,7 +974,7 @@ export const FileTable = memo(function FileTable({
         ),
       },
     ],
-    [onOpenFile, onExtractArchive, onOpenShare, onOpenProperties, onRename, onDelete]
+    [onOpenFile, onExtractArchive, onOpenShare, onOpenProperties, onRename, onDuplicate, onCopyItems, onCutItems, onDropMove, selectedKeys, selectedArray, onDelete]
   );
 
   return (
@@ -967,6 +1156,11 @@ export const FileTable = memo(function FileTable({
                           onOpenShare={onOpenShare}
                           onOpenProperties={onOpenProperties}
                           onRename={onRename}
+                          onDuplicate={onDuplicate}
+                          onCopyItem={(p) => onCopyItems([p])}
+                          onCutItem={(p) => onCutItems([p])}
+                          onDropMove={onDropMove}
+                          selectedPaths={selectedArray}
                           onDelete={onDelete}
                         />
                       ))}
@@ -993,6 +1187,11 @@ export const FileTable = memo(function FileTable({
                           onOpenShare={onOpenShare}
                           onOpenProperties={onOpenProperties}
                           onRename={onRename}
+                          onDuplicate={onDuplicate}
+                          onCopyItem={(p) => onCopyItems([p])}
+                          onCutItem={(p) => onCutItems([p])}
+                          onDropMove={onDropMove}
+                          selectedPaths={selectedArray}
                           onDelete={onDelete}
                         />
                       ))}
@@ -1018,6 +1217,9 @@ export const FileTable = memo(function FileTable({
                         onOpenShare,
                         onOpenProperties,
                         onRename,
+                        onDuplicate,
+                        onCopyItem: (p) => onCopyItems([p]),
+                        onCutItem: (p) => onCutItems([p]),
                         onDelete,
                       })}
                       size="sm"
@@ -1040,10 +1242,16 @@ export const FileTable = memo(function FileTable({
                         label={row.name}
                         description={
                           row.is_dir
-                            ? `Directory · ${formatRelativeTime(row.modified)}`
-                            : `${row.category} · ${formatBytes(row.size)} · ${formatRelativeTime(
-                                row.modified
-                              )}`
+                            ? `Directory · ${
+                                userPrefs.dateFormat === 'absolute'
+                                  ? formatDate(row.modified, false)
+                                  : formatRelativeTime(row.modified)
+                              }`
+                            : `${row.category} · ${formatBytes(row.size)} · ${
+                                userPrefs.dateFormat === 'absolute'
+                                  ? formatDate(row.modified, false)
+                                  : formatRelativeTime(row.modified)
+                              }`
                         }
                         onClick={() => handleOpenRow(row)}
                         endContent={
@@ -1071,6 +1279,8 @@ export const FileTable = memo(function FileTable({
         selectedCount={selectedArray.length}
         onDownloadZip={() => onBatchZipDownload(selectedArray)}
         onCompress={() => onCompressToServer(selectedArray)}
+        onCopy={() => onCopyItems(selectedArray)}
+        onCut={() => onCutItems(selectedArray)}
         onMove={() => onBatchMove(selectedArray)}
         onDelete={() => onBatchDelete(selectedArray)}
         onClear={() => setSelectedKeys(new Set())}

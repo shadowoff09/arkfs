@@ -23,6 +23,8 @@ import {
   Share2,
   LogOut,
   HardDrive,
+  Trash2,
+  FolderUp,
 } from 'lucide-react';
 import type { ExplorerLayout, SearchResultItem } from '../types';
 import { BUILTIN_THEMES } from '../utils/theme';
@@ -37,6 +39,8 @@ interface CommandPaletteProps {
   onNewFile: () => void;
   onNewFolder: () => void;
   onTriggerUpload: () => void;
+  onTriggerUploadFolder: () => void;
+  onOpenTrash: () => void;
   onOpenSettings: () => void;
   onOpenShares: () => void;
   onChangeLayout: (layout: ExplorerLayout) => void;
@@ -83,6 +87,8 @@ export function CommandPalette({
   onNewFile,
   onNewFolder,
   onTriggerUpload,
+  onTriggerUploadFolder,
+  onOpenTrash,
   onOpenSettings,
   onOpenShares,
   onChangeLayout,
@@ -129,6 +135,16 @@ export function CommandPalette({
         },
       },
       {
+        id: 'action:upload-folder',
+        label: 'Upload Folder...',
+        auxiliaryData: {
+          group: 'Create',
+          kind: 'action',
+          icon: <FolderUp className={iconCls} />,
+          run: onTriggerUploadFolder,
+        },
+      },
+      {
         id: 'nav:root',
         label: 'Jump to Root Directory (/)',
         auxiliaryData: {
@@ -136,6 +152,16 @@ export function CommandPalette({
           kind: 'navigation',
           icon: <HardDrive className={iconCls} />,
           run: () => onNavigate(''),
+        },
+      },
+      {
+        id: 'action:trash',
+        label: 'Open Trash Bin',
+        auxiliaryData: {
+          group: 'Navigation',
+          kind: 'action',
+          icon: <Trash2 className={iconCls} />,
+          run: onOpenTrash,
         },
       },
       {
@@ -216,6 +242,8 @@ export function CommandPalette({
     onNewFile,
     onNewFolder,
     onTriggerUpload,
+    onTriggerUploadFolder,
+    onOpenTrash,
     onNavigate,
     onOpenShares,
     onOpenSettings,
@@ -265,9 +293,15 @@ export function CommandPalette({
         abortRef.current = controller;
 
         try {
-          const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
-            signal: controller.signal,
-          });
+          const isExplicitContent = lower.startsWith('in:');
+          const searchTerm = isExplicitContent ? trimmed.slice(3).trim() : trimmed;
+          const searchContent = isExplicitContent || searchTerm.length >= 3;
+          const res = await fetch(
+            `/api/search?q=${encodeURIComponent(searchTerm)}&content=${searchContent ? 'true' : 'false'}`,
+            {
+              signal: controller.signal,
+            }
+          );
           if (!res.ok) return matchingActions;
           const data: { results?: SearchResultItem[] } = await res.json();
           const fileItems: PaletteItem[] = (data.results || []).map((file) => {
@@ -329,7 +363,7 @@ export function CommandPalette({
                 {file.name}
               </Text>
               <Text type="supporting" maxLines={1}>
-                {file.path}
+                {file.match_line ? `${file.path} · ${file.match_line}` : file.path}
               </Text>
             </VStack>
           </HStack>

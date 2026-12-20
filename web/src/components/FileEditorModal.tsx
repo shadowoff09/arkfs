@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import Editor, { loader, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
@@ -25,10 +25,16 @@ import {
   Spinner,
   NavIcon,
   Divider,
+  SegmentedControl,
+  SegmentedControlItem,
+  Table,
+  Markdown,
 } from '@astryxdesign/core';
 import { colorVars, spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
-import { Save, FileCode2, Check, Copy, WrapText, Map } from 'lucide-react';
+import { Save, FileCode2, Check, Copy, WrapText, Map, Eye, Code2, Table as TableIcon } from 'lucide-react';
 import { findTheme, getActiveThemeId } from '../utils/theme';
+import { loadUserPreferences, subscribeUserPreferences } from '../utils/preferences';
+import type { UserPreferences } from '../types';
 
 self.MonacoEnvironment = {
   getWorker(_, label) {
@@ -53,6 +59,17 @@ const styles = stylex.create({
   editorContainer: {
     height: '68vh',
     backgroundColor: colorVars['--color-background-body'],
+    overflow: 'hidden',
+  },
+  previewScroll: {
+    height: '100%',
+    overflowY: 'auto',
+    padding: spacingVars['--spacing-6'],
+  },
+  tableScroll: {
+    height: '100%',
+    overflow: 'auto',
+    padding: spacingVars['--spacing-4'],
   },
   iconSm: {
     width: 16,
@@ -66,6 +83,51 @@ const styles = stylex.create({
     height: spacingVars['--spacing-3'],
   },
 });
+
+function parseDelimitedText(raw: string, delimiter: string): { headers: string[]; rows: string[][] } {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inQuotes) {
+      if (ch === '"' && raw[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r' && raw[i + 1] === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+      i++;
+    } else if (ch === '\n' || ch === '\r') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  if (rows.length === 0) return { headers: [], rows: [] };
+  const headers = rows[0].map((h, i) => h.trim() || `Column ${i + 1}`);
+  return { headers, rows: rows.slice(1) };
+}
 
 function getMonacoLanguage(filename: string): string {
   const lower = filename.toLowerCase();
@@ -128,8 +190,17 @@ export function FileEditorModal({
   const [savedFlag, setSavedFlag] = useState(false);
   const [copiedFlag, setCopiedFlag] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [wordWrap, setWordWrap] = useState(true);
-  const [showMinimap, setShowMinimap] = useState(false);
+  const [userPrefs, setUserPrefs] = useState<UserPreferences>(() => loadUserPreferences());
+  const [wordWrap, setWordWrap] = useState(() => loadUserPreferences().editorWordWrap);
+  const [showMinimap, setShowMinimap] = useState(() => loadUserPreferences().editorMinimap);
+
+  useEffect(() => {
+    return subscribeUserPreferences((next) => {
+      setUserPrefs(next);
+      setWordWrap(next.editorWordWrap);
+      setShowMinimap(next.editorMinimap);
+    });
+  }, []);
   const [cursorPos, setCursorPos] = useState({ line: 1, column: 1 });
   const [lineCount, setLineCount] = useState(1);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +209,31 @@ export function FileEditorModal({
   const isDirty = !loading && content !== savedContent;
   const activeTheme = findTheme(currentThemeId || getActiveThemeId());
   const filename = filePath.split('/').pop() || filePath;
+  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  const isMarkdown = ext === 'md' || ext === 'markdown' || ext === 'mdx';
+  const isCsv = ext === 'csv' || ext === 'tsv';
+  const supportsPreview = isMarkdown || isCsv;
+  const [viewMode, setViewMode] = useState<'code' | 'preview'>(() =>
+    isMarkdown || isCsv ? 'preview' : 'code'
+  );
   const language = getMonacoLanguage(filename);
+
+  const csvData = useMemo(() => {
+    if (!isCsv) return null;
+    const { headers, rows } = parseDelimitedText(content, ext === 'tsv' ? '\t' : ',');
+    const columns = headers.map((h, i) => ({
+      key: `col_${i}`,
+      header: h,
+    }));
+    const data = rows.slice(0, 500).map((row, idx) => {
+      const obj: Record<string, unknown> = { id: `row_${idx}` };
+      headers.forEach((_, i) => {
+        obj[`col_${i}`] = row[i] ?? '';
+      });
+      return obj;
+    });
+    return { columns, data, totalRows: rows.length };
+  }, [content, ext, isCsv]);
 
   useEffect(() => {
     let active = true;
@@ -292,6 +387,31 @@ export function FileEditorModal({
             }}
             endContent={
               <HStack gap={2} align="center">
+                {supportsPreview && (
+                  <SegmentedControl
+                    label="Editor view mode"
+                    value={viewMode}
+                    onChange={(v) => setViewMode(v as 'code' | 'preview')}
+                    size="sm"
+                  >
+                    <SegmentedControlItem
+                      value="preview"
+                      label={isCsv ? 'Table' : 'Preview'}
+                      icon={
+                        isCsv ? (
+                          <TableIcon className={stylex.props(styles.iconXs).className} />
+                        ) : (
+                          <Eye className={stylex.props(styles.iconXs).className} />
+                        )
+                      }
+                    />
+                    <SegmentedControlItem
+                      value="code"
+                      label="Code"
+                      icon={<Code2 className={stylex.props(styles.iconXs).className} />}
+                    />
+                  </SegmentedControl>
+                )}
                 {isDirty && <Badge label="Unsaved" variant="warning" />}
                 <Badge label={language.toUpperCase()} variant="neutral" />
                 <IconButton
@@ -365,6 +485,27 @@ export function FileEditorModal({
                       <Text type="supporting">Loading file...</Text>
                     </HStack>
                   </Center>
+                ) : viewMode === 'preview' && isMarkdown ? (
+                  <VStack xstyle={styles.previewScroll}>
+                    <Markdown>{content || '*Empty file*'}</Markdown>
+                  </VStack>
+                ) : viewMode === 'preview' && isCsv && csvData ? (
+                  <VStack gap={2} xstyle={styles.tableScroll}>
+                    {csvData.totalRows > 500 && (
+                      <Banner
+                        status="info"
+                        title={`Showing first 500 of ${csvData.totalRows} rows`}
+                        container="section"
+                      />
+                    )}
+                    <Table
+                      columns={csvData.columns}
+                      data={csvData.data}
+                      density="compact"
+                      dividers="rows"
+                      aria-label={`${filename} preview`}
+                    />
+                  </VStack>
                 ) : (
                   <Editor
                     height="100%"
@@ -379,14 +520,14 @@ export function FileEditorModal({
                     }}
                     options={{
                       fontFamily: "'JetBrains Mono', Consolas, monospace",
-                      fontSize: 13,
-                      lineHeight: 20,
+                      fontSize: userPrefs.editorFontSize,
+                      lineHeight: Math.round(userPrefs.editorFontSize * 1.54),
                       padding: { top: 12, bottom: 12 },
                       minimap: { enabled: showMinimap },
                       scrollBeyondLastLine: false,
                       wordWrap: wordWrap ? 'on' : 'off',
                       automaticLayout: true,
-                      tabSize: 2,
+                      tabSize: userPrefs.editorTabSize,
                       cursorBlinking: 'smooth',
                       smoothScrolling: true,
                       renderLineHighlight: 'all',

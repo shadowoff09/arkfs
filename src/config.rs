@@ -18,6 +18,10 @@ pub struct ShareLink {
     pub created_at: u64,
     pub expires_at: Option<u64>,
     pub password: Option<String>,
+    #[serde(default)]
+    pub max_downloads: Option<u64>,
+    #[serde(default)]
+    pub download_count: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -30,6 +34,16 @@ pub struct AppSettings {
     pub default_layout: String,
     #[serde(default)]
     pub shares: Vec<ShareLink>,
+    #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
+    pub trash_retention_days: Option<u64>,
+    #[serde(default)]
+    pub max_upload_mb: Option<u64>,
+    #[serde(default = "default_session_ttl_days")]
+    pub session_ttl_days: u64,
+    #[serde(default)]
+    pub session_epoch: u64,
 }
 
 fn default_theme() -> String {
@@ -38,6 +52,10 @@ fn default_theme() -> String {
 
 fn default_layout() -> String {
     "table".to_string()
+}
+
+fn default_session_ttl_days() -> u64 {
+    7
 }
 
 impl Default for DynamicAuthConfig {
@@ -59,6 +77,11 @@ impl Default for AppSettings {
             default_theme: default_theme(),
             default_layout: default_layout(),
             shares: Vec::new(),
+            read_only: false,
+            trash_retention_days: None,
+            max_upload_mb: None,
+            session_ttl_days: default_session_ttl_days(),
+            session_epoch: 0,
         }
     }
 }

@@ -24,11 +24,10 @@ import {
   FilePlus,
   FolderPlus,
   Upload,
-  Settings,
-  Share2,
   LogOut,
   FolderOpen,
   Copy,
+  FolderUp,
 } from 'lucide-react';
 import { StorageGauge } from './StorageGauge';
 import type { SystemMetrics } from '../types';
@@ -40,8 +39,8 @@ interface AppSideNavProps {
   onNewFile: () => void;
   onNewFolder: () => void;
   onTriggerUpload: () => void;
-  onOpenSettings: () => void;
-  onOpenShares: () => void;
+  onTriggerUploadFolder: () => void;
+  onDropMove?: (paths: string[], dest: string) => void;
   onLogout: () => void;
   showLogout: boolean;
   username: string | null;
@@ -216,14 +215,29 @@ export const AppSideNav = memo(function AppSideNav({
   onNewFile,
   onNewFolder,
   onTriggerUpload,
-  onOpenSettings,
-  onOpenShares,
+  onTriggerUploadFolder,
+  onDropMove,
   onLogout,
   showLogout,
   username,
   metrics,
 }: AppSideNavProps) {
   const normPath = currentPath.trim().replace(/^\/+|\/+$/g, '');
+
+  const handleFolderDrop = (e: React.DragEvent, dest: string) => {
+    const raw = e.dataTransfer.getData('application/x-arkfs-paths');
+    if (!raw || !onDropMove) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      const paths: string[] = JSON.parse(raw);
+      if (Array.isArray(paths) && paths.length > 0) {
+        onDropMove(paths, dest);
+      }
+    } catch {
+      // Ignore
+    }
+  };
 
   return (
     <SideNav
@@ -255,6 +269,11 @@ export const AppSideNav = memo(function AppSideNav({
           icon={<FolderPlus className={stylex.props(styles.iconSm).className} />}
           onClick={onNewFolder}
         />
+        <SideNavItem
+          label="Upload Folder..."
+          icon={<FolderUp className={stylex.props(styles.iconSm).className} />}
+          onClick={onTriggerUploadFolder}
+        />
       </SideNavSection>
 
       <SideNavSection title="Folders">
@@ -276,12 +295,22 @@ export const AppSideNav = memo(function AppSideNav({
             },
           ]}
         >
-          <SideNavItem
-            label="All Files (/)"
-            icon={<HardDrive className={stylex.props(styles.iconSm).className} />}
-            isSelected={normPath === ''}
-            onClick={() => onNavigate('')}
-          />
+          <VStack
+            gap={0}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('application/x-arkfs-paths')) {
+                e.preventDefault();
+              }
+            }}
+            onDrop={(e) => handleFolderDrop(e, '')}
+          >
+            <SideNavItem
+              label="All Files (/)"
+              icon={<HardDrive className={stylex.props(styles.iconSm).className} />}
+              isSelected={normPath === ''}
+              onClick={() => onNavigate('')}
+            />
+          </VStack>
         </ContextMenu>
         {rootFolders.map((folder) => (
           <ContextMenu
@@ -303,27 +332,24 @@ export const AppSideNav = memo(function AppSideNav({
               },
             ]}
           >
-            <SideNavItem
-              label={folder}
-              icon={<Folder className={stylex.props(styles.iconSm).className} />}
-              isSelected={normPath === folder || normPath.startsWith(`${folder}/`)}
-              onClick={() => onNavigate(folder)}
-            />
+            <VStack
+              gap={0}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes('application/x-arkfs-paths')) {
+                  e.preventDefault();
+                }
+              }}
+              onDrop={(e) => handleFolderDrop(e, folder)}
+            >
+              <SideNavItem
+                label={folder}
+                icon={<Folder className={stylex.props(styles.iconSm).className} />}
+                isSelected={normPath === folder || normPath.startsWith(`${folder}/`)}
+                onClick={() => onNavigate(folder)}
+              />
+            </VStack>
           </ContextMenu>
         ))}
-      </SideNavSection>
-
-      <SideNavSection title="Management">
-        <SideNavItem
-          label="Public Shares"
-          icon={<Share2 className={stylex.props(styles.iconSm).className} />}
-          onClick={onOpenShares}
-        />
-        <SideNavItem
-          label="Settings & Admin"
-          icon={<Settings className={stylex.props(styles.iconSm).className} />}
-          onClick={onOpenSettings}
-        />
       </SideNavSection>
     </SideNav>
   );
