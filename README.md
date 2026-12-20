@@ -1,5 +1,14 @@
 # ArkFS
 
+[![Release](https://img.shields.io/github/v/release/shadowoff09/arkfs)](https://github.com/shadowoff09/arkfs/releases/latest)
+[![Build & Publish](https://github.com/shadowoff09/arkfs/actions/workflows/release.yml/badge.svg)](https://github.com/shadowoff09/arkfs/actions/workflows/release.yml)
+[![Container Image](https://img.shields.io/badge/ghcr.io-arkfs-blue?logo=docker&logoColor=white)](https://github.com/shadowoff09/arkfs/pkgs/container/arkfs)
+[![Image Size](https://img.shields.io/badge/image%20size-30.9%20MB-2ea44f)](https://github.com/shadowoff09/arkfs/pkgs/container/arkfs)
+[![Rust](https://img.shields.io/badge/Rust-Axum%20%7C%20Tokio-DEA584?logo=rust&logoColor=black)](Cargo.toml)
+[![Frontend](https://img.shields.io/badge/Frontend-React%20%7C%20TypeScript-61DAFB?logo=react&logoColor=black)](web/package.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/shadowoff09)
+
 ArkFS is a minimalist, high-performance, single-binary web file manager written in Rust with Axum and Tokio, paired with an embedded React and TypeScript interface. Designed for containerized deployments, NAS systems, and self-hosted environments, it provides direct disk streaming, built-in OIDC SSO, rich file previews, and a low-memory runtime footprint.
 
 ![ArkFS File Explorer (Table View)](docs/screenshots/explorer-table.png)
@@ -10,8 +19,10 @@ ArkFS is a minimalist, high-performance, single-binary web file manager written 
 
 - [Screenshots](#screenshots)
 - [Features](#features)
+- [Resource Usage](#resource-usage)
 - [Quickstart](#quickstart)
 - [Configuration](#configuration)
+- [Reverse Proxy](#reverse-proxy)
 - [OIDC Single Sign-On Setup](#oidc-single-sign-on-setup)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
 - [Building from Source](#building-from-source)
@@ -70,6 +81,28 @@ ArkFS is a minimalist, high-performance, single-binary web file manager written 
 - **Personalized Preferences & Backup:** Per-user settings in the **Preferences** tab cover default sort column/direction, hidden dotfiles visibility, relative vs. absolute date format, trash confirmation prompt, and Monaco editor defaults (font size, tab size, word wrap, minimap). Export and import themes, layout, custom VSCode themes, and preferences as JSON.
 - **Themes & Visual Polish:** Filter built-in and custom imported VSCode themes by `All`, `Dark`, or `Light`. Management actions (Search, Trash Bin, Public Shares, Settings & Admin) live directly in the top bar for quick access.
 - **Path Traversal Protection:** Strict canonicalization and root-boundary validation reject unauthorized path references with `403 Forbidden`. Sessions use signed, `HttpOnly`, `SameSite=Lax` cookies.
+
+---
+
+## Resource Usage
+
+Measured directly inside the container using Linux kernel counters (`/proc/1/status` for `VmRSS`, peak `VmHWM`, and `Threads`; cgroup v2 `memory.stat` and `cpu.stat` for anonymous heap and CPU usage) after a clean restart.
+
+- **Docker image size:** `30.9 MB` (Alpine multi-stage build)
+- **Binary size:** `10.2 MB` (includes embedded frontend assets)
+
+| Scenario | Current RSS | Peak RSS (`VmHWM`) | Cgroup Anon RAM | Avg CPU (1 core = 100%) | Threads | Throughput / Time |
+|---|---|---|---|---|---|---|
+| **Idle (fresh boot)** | 3.85 MiB | 4.00 MiB | 0.91 MiB | ~1.4%\* | 6 | — |
+| **Active browsing** (100 reqs: `/api/files` + `/api/system`) | 4.10 MiB | 4.30 MiB | 1.07 MiB | 11.3% | 6 | 100 reqs in 1,415 ms |
+| **Concurrent burst** (100 parallel `/api/files`) | 12.52 MiB | 13.42 MiB | 9.61 MiB | 153.6% | 94 | 100 reqs in 143 ms |
+| **100 MiB upload** (`POST /api/file/upload`) | 12.48 MiB | 13.76 MiB | 9.66 MiB | 20.1% | 94 | 96.5 MiB/s (1,036 ms) |
+| **100 MiB download** (`GET /api/download`) | 12.48 MiB | 13.76 MiB | 9.65 MiB | 64.0% | 94 | 19.4 MiB/s (5,166 ms) |
+| **Post-transfer idle** | 5.38 MiB | 13.76 MiB | 2.34 MiB | ~1.4%\* | 94 | — |
+
+*\*Idle CPU includes the minor overhead of reading `/proc` and `/sys/fs/cgroup` via `docker exec`. Transfers were run sequentially with `curl` over localhost against a bind-mounted volume.*
+
+Streaming a **100 MiB** file up and down increased peak RSS (`VmHWM`) by only **0.34 MiB** (`13.42` → `13.76 MiB`) while anonymous heap stayed flat (`9.61` → `9.66 MiB`), confirming direct disk streaming without buffering entire files in memory.
 
 ---
 
@@ -145,6 +178,47 @@ Official images are published to GitHub Container Registry (`ghcr.io/shadowoff09
 - `vX.Y.Z` — Specific semantic version release.
 - `X.Y` — Latest patch release within a minor version.
 - `X` — Latest release within a major version.
+
+---
+
+## Reverse Proxy
+
+For production deployments, place ArkFS behind a reverse proxy with HTTPS enabled.
+
+### Caddy
+
+Caddy handles automatic TLS, streaming uploads/downloads, and forwarding headers out of the box:
+
+```caddyfile
+files.example.com {
+    reverse_proxy arkfs:8080 {
+        # Disable request buffering for large streaming uploads
+        flush_interval -1
+    }
+}
+```
+
+### Nginx Proxy Manager
+
+1. Open **Hosts > Proxy Hosts > Add Proxy Host**.
+2. Configure the **Details** tab:
+   - **Domain Names:** `files.example.com`
+   - **Scheme:** `http`
+   - **Forward Hostname / IP:** `arkfs` (or your host IP)
+   - **Forward Port:** `8080`
+   - Enable **Block Common Exploits** and **Websockets Support**.
+3. Configure the **SSL** tab with a Let's Encrypt certificate and enable **Force SSL**.
+4. In the **Advanced** tab, add the following to allow large streaming uploads without hitting Nginx's default 1 MB limit or buffering full files to disk:
+
+```nginx
+client_max_body_size 0;
+proxy_request_buffering off;
+proxy_buffering off;
+proxy_read_timeout 3600s;
+proxy_send_timeout 3600s;
+```
+
+> **Note:** When using OIDC SSO behind a reverse proxy, set `OIDC_REDIRECT_URL=https://files.example.com/api/auth/oidc/callback` if auto-detection doesn't match your public URL.
 
 ---
 
@@ -278,6 +352,14 @@ Contributions are welcome. To keep the codebase clean and predictable, please fo
 5. **Pull Requests:**
    - Keep PRs focused on a single concern.
    - Include a clear summary of the motivation, implementation details, and any new environment variables or configuration changes.
+
+---
+
+## Support
+
+If ArkFS is useful to your homelab or team, consider supporting its development:
+
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor%20shadowoff09-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/shadowoff09)
 
 ---
 
