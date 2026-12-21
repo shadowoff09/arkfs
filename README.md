@@ -79,7 +79,7 @@ ArkFS is a minimalist, high-performance, single-binary web file manager written 
   - **Public Mode:** Runs without authentication when neither method is configured.
 - **Runtime Settings & Admin Policies:** Configure OIDC (with live status indicator and one-click callback URL copy), local password (with show/hide toggles and disable option), server default theme/layout, **read-only mode**, **trash auto-purge retention (days)**, **max upload file size (MB)**, **session TTL (days)**, and **Sign Out All Other Sessions** (epoch-based revocation) from the web UI, persisted in `.arkfs_config.json`.
 - **Personalized Preferences & Backup:** Per-user settings in the **Preferences** tab cover default sort column/direction, hidden dotfiles visibility, relative vs. absolute date format, trash confirmation prompt, and Monaco editor defaults (font size, tab size, word wrap, minimap). Export and import themes, layout, custom VSCode themes, and preferences as JSON.
-- **Themes & Visual Polish:** Filter built-in and custom imported VSCode themes by `All`, `Dark`, or `Light`. Management actions (Search, Trash Bin, Public Shares, Settings & Admin) live directly in the top bar for quick access.
+- **Themes, Typography & Glass Polish:** Monochrome signature theme (`arkfs-dark` / `arkfs-light`) alongside built-in and custom imported VSCode themes (`All`, `Dark`, `Light` filters), miniature System/Light/Dark preview cards, bundled UI and code fonts (**Montserrat**, **Inter**, **Plus Jakarta Sans**, **JetBrains Mono**, **Fira Code**, **Source Code Pro**) with live selectors, and live **Glass Opacity** translucency controls. Management actions (Search, Trash Bin, Public Shares, Settings & Admin) live directly in the top bar for quick access.
 - **Path Traversal Protection:** Strict canonicalization and root-boundary validation reject unauthorized path references with `403 Forbidden`. Sessions use signed, `HttpOnly`, `SameSite=Lax` cookies.
 
 ---
@@ -329,9 +329,10 @@ Contributions are welcome. To keep the codebase clean and predictable, please fo
 ├── web/
 │   ├── src/
 │   │   ├── components/  # UI modals, explorer views, command palette, navigation
+│   │   ├── styles/      # Shared explorer and layout stylesheets
 │   │   ├── themes/      # Custom theme extensions
 │   │   ├── types/       # Shared TypeScript interfaces
-│   │   └── utils/       # Formatting, theme, and user preference helpers
+│   │   └── utils/       # Formatting, font, theme, and user preference helpers
 │   └── package.json
 ├── Dockerfile
 └── Cargo.toml

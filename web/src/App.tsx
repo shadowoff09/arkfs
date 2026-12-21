@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { loadUserPreferences } from './utils/preferences';
+import { loadUserPreferences, subscribeUserPreferences, applyVisualPreferences } from './utils/preferences';
+import { resolveUiFontStack, resolveEditorFontStack } from './utils/fonts';
 import * as stylex from '@stylexjs/stylex';
 import {
   Theme,
@@ -12,7 +13,6 @@ import {
   Spinner,
   Text,
   Dialog,
-  DialogHeader,
   Layout,
   LayoutContent,
   LayoutFooter,
@@ -20,6 +20,7 @@ import {
   Button,
   AlertDialog,
 } from '@astryxdesign/core';
+import { ModalHeader } from './components/ModalHeader';
 import { spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import { Navbar } from './components/Navbar';
 import { AppSideNav } from './components/AppSideNav';
@@ -45,7 +46,13 @@ import type {
   SystemMetrics,
   UploadTask,
 } from './types';
-import { applyTheme, findTheme, getActiveThemeId, getAstryxTheme } from './utils/theme';
+import {
+  applyTheme,
+  findTheme,
+  getActiveThemeId,
+  getAstryxTheme,
+  getColorScheme,
+} from './utils/theme';
 
 interface PromptState {
   title: string;
@@ -1047,6 +1054,7 @@ function ArkFSContent({
 
       <Dialog
         isOpen={Boolean(prompt)}
+        aria-label={prompt?.title ?? 'Prompt'}
         onOpenChange={(open) => {
           if (!open) setPrompt(null);
         }}
@@ -1066,13 +1074,10 @@ function ArkFSContent({
             <Layout
               height="auto"
               header={
-                <DialogHeader
+                <ModalHeader
                   title={prompt.title}
                   subtitle={prompt.description}
-                  hasDivider
-                  onOpenChange={(open) => {
-                    if (!open) setPrompt(null);
-                  }}
+                  onClose={() => setPrompt(null)}
                 />
               }
               content={
@@ -1129,6 +1134,7 @@ function ArkFSContent({
 
       <Dialog
         isOpen={Boolean(uploadConflict)}
+        aria-label="File Already Exists"
         onOpenChange={(open) => {
           if (!open) setUploadConflict(null);
         }}
@@ -1139,17 +1145,14 @@ function ArkFSContent({
           <Layout
             height="auto"
             header={
-              <DialogHeader
+              <ModalHeader
                 title="File Already Exists"
                 subtitle={`${uploadConflict.duplicates.length} ${
                   uploadConflict.duplicates.length === 1 ? 'file already exists' : 'files already exist'
                 } in this folder (${uploadConflict.duplicates.slice(0, 3).join(', ')}${
                   uploadConflict.duplicates.length > 3 ? '...' : ''
                 }).`}
-                hasDivider
-                onOpenChange={(open) => {
-                  if (!open) setUploadConflict(null);
-                }}
+                onClose={() => setUploadConflict(null)}
               />
             }
             content={
@@ -1204,14 +1207,62 @@ function ArkFSContent({
 
 export function App() {
   const [activeThemeId, setActiveThemeId] = useState<string>(() => getActiveThemeId());
+  const [fontPrefs, setFontPrefs] = useState(() => {
+    const p = loadUserPreferences();
+    applyVisualPreferences(p);
+    return { uiFont: p.uiFont, editorFont: p.editorFont };
+  });
+
+  useEffect(() => {
+    return subscribeUserPreferences((p) => {
+      applyVisualPreferences(p);
+      setFontPrefs((prev) =>
+        prev.uiFont === p.uiFont && prev.editorFont === p.editorFont
+          ? prev
+          : { uiFont: p.uiFont, editorFont: p.editorFont },
+      );
+    });
+  }, []);
 
   const handleThemeChange = useCallback((themeId: string) => {
     applyTheme(themeId);
     setActiveThemeId(themeId);
   }, []);
 
+  // Listen to OS theme changes when colorScheme is 'system'
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = (e: MediaQueryListEvent) => {
+      const mode = getColorScheme();
+      if (mode === 'system') {
+        const targetType = e.matches ? 'dark' : 'light';
+        const currentDef = findTheme(activeThemeId);
+        if (currentDef.type !== targetType && currentDef.family) {
+          // Check if there is a sibling theme in the same family
+          const siblingId = currentDef.family === 'arkfs'
+            ? (targetType === 'dark' ? 'arkfs-dark' : 'arkfs-light')
+            : (targetType === 'dark' ? `${currentDef.family}-dark` : `${currentDef.family}-light`);
+          const sibling = findTheme(siblingId);
+          if (sibling && sibling.id !== currentDef.id) {
+            handleThemeChange(sibling.id);
+          }
+        }
+      }
+    };
+    mediaQuery.addEventListener('change', handler);
+    return () => mediaQuery.removeEventListener('change', handler);
+  }, [activeThemeId, handleThemeChange]);
+
   const activeThemeDef = useMemo(() => findTheme(activeThemeId), [activeThemeId]);
-  const astryxTheme = useMemo(() => getAstryxTheme(activeThemeDef), [activeThemeDef]);
+  const astryxTheme = useMemo(
+    () =>
+      getAstryxTheme(
+        activeThemeDef,
+        resolveUiFontStack(fontPrefs.uiFont),
+        resolveEditorFontStack(fontPrefs.editorFont),
+      ),
+    [activeThemeDef, fontPrefs.uiFont, fontPrefs.editorFont],
+  );
 
   return (
     <Theme theme={astryxTheme} mode={activeThemeDef.type}>

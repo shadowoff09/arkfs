@@ -9,7 +9,6 @@ import htmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
 import {
   Dialog,
-  DialogHeader,
   Layout,
   LayoutContent,
   LayoutFooter,
@@ -23,7 +22,6 @@ import {
   Banner,
   Center,
   Spinner,
-  NavIcon,
   Divider,
   SegmentedControl,
   SegmentedControlItem,
@@ -33,6 +31,8 @@ import {
 import { colorVars, spacingVars } from '@astryxdesign/core/theme/tokens.stylex';
 import { Save, FileCode2, Check, Copy, WrapText, Map, Eye, Code2, Table as TableIcon } from 'lucide-react';
 import { findTheme, getActiveThemeId } from '../utils/theme';
+import { resolveEditorFontStack } from '../utils/fonts';
+import { ModalHeader } from './ModalHeader';
 import { loadUserPreferences, subscribeUserPreferences } from '../utils/preferences';
 import type { UserPreferences } from '../types';
 
@@ -205,9 +205,35 @@ export function FileEditorModal({
   const [lineCount, setLineCount] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const contentRef = useRef('');
+  const monacoRef = useRef<typeof monaco | null>(null);
 
   const isDirty = !loading && content !== savedContent;
   const activeTheme = findTheme(currentThemeId || getActiveThemeId());
+  const monacoThemeName = activeTheme.monacoTheme ? 'arkfs-active-theme' : (activeTheme.type === 'dark' ? 'vs-dark' : 'vs');
+
+  const applyMonacoTheme = useCallback((monacoInstance: typeof monaco) => {
+    if (activeTheme.monacoTheme) {
+      try {
+        monacoInstance.editor.defineTheme('arkfs-active-theme', {
+          base: activeTheme.monacoTheme.base,
+          inherit: activeTheme.monacoTheme.inherit,
+          rules: activeTheme.monacoTheme.rules as monaco.editor.ITokenThemeRule[],
+          colors: activeTheme.monacoTheme.colors,
+        });
+        monacoInstance.editor.setTheme('arkfs-active-theme');
+      } catch {
+        monacoInstance.editor.setTheme(activeTheme.type === 'dark' ? 'vs-dark' : 'vs');
+      }
+    } else {
+      monacoInstance.editor.setTheme(activeTheme.type === 'dark' ? 'vs-dark' : 'vs');
+    }
+  }, [activeTheme]);
+
+  useEffect(() => {
+    if (monacoRef.current) {
+      applyMonacoTheme(monacoRef.current);
+    }
+  }, [applyMonacoTheme]);
   const filename = filePath.split('/').pop() || filePath;
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   const isMarkdown = ext === 'md' || ext === 'markdown' || ext === 'mdx';
@@ -311,21 +337,8 @@ export function FileEditorModal({
   }, [filePath, loading, saving, onSaved]);
 
   const handleEditorMount: OnMount = (editor, monacoInstance) => {
-    if (activeTheme.monacoTheme) {
-      try {
-        monacoInstance.editor.defineTheme('arkfs-active-theme', {
-          base: activeTheme.monacoTheme.base,
-          inherit: activeTheme.monacoTheme.inherit,
-          rules: activeTheme.monacoTheme.rules as monaco.editor.ITokenThemeRule[],
-          colors: activeTheme.monacoTheme.colors,
-        });
-        monacoInstance.editor.setTheme('arkfs-active-theme');
-      } catch {
-        monacoInstance.editor.setTheme(activeTheme.type === 'dark' ? 'vs-dark' : 'vs');
-      }
-    } else {
-      monacoInstance.editor.setTheme(activeTheme.type === 'dark' ? 'vs-dark' : 'vs');
-    }
+    monacoRef.current = monacoInstance;
+    applyMonacoTheme(monacoInstance);
 
     const pos = editor.getPosition();
     if (pos) {
@@ -366,6 +379,7 @@ export function FileEditorModal({
   return (
     <Dialog
       isOpen
+      aria-label={filename}
       onOpenChange={(open) => {
         if (!open) handleRequestClose();
       }}
@@ -375,16 +389,11 @@ export function FileEditorModal({
     >
       <Layout
         header={
-          <DialogHeader
-            startContent={
-              <NavIcon icon={<FileCode2 className={stylex.props(styles.iconSm).className} />} />
-            }
+          <ModalHeader
+            icon={<FileCode2 className={stylex.props(styles.iconSm).className} />}
             title={filename}
             subtitle={filePath}
-            hasDivider
-            onOpenChange={(open) => {
-              if (!open) handleRequestClose();
-            }}
+            onClose={handleRequestClose}
             endContent={
               <HStack gap={2} align="center">
                 {supportsPreview && (
@@ -511,7 +520,11 @@ export function FileEditorModal({
                     height="100%"
                     language={language}
                     value={content}
-                    theme={activeTheme.type === 'dark' ? 'vs-dark' : 'vs'}
+                    theme={monacoThemeName}
+                    beforeMount={(monacoInstance) => {
+                      monacoRef.current = monacoInstance;
+                      applyMonacoTheme(monacoInstance);
+                    }}
                     onMount={handleEditorMount}
                     onChange={(val) => {
                       const next = val ?? '';
@@ -519,7 +532,7 @@ export function FileEditorModal({
                       contentRef.current = next;
                     }}
                     options={{
-                      fontFamily: "'JetBrains Mono', Consolas, monospace",
+                      fontFamily: resolveEditorFontStack(userPrefs.editorFont),
                       fontSize: userPrefs.editorFontSize,
                       lineHeight: Math.round(userPrefs.editorFontSize * 1.54),
                       padding: { top: 12, bottom: 12 },

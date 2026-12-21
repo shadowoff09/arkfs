@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Dialog,
-  DialogHeader,
   Layout,
   LayoutContent,
   LayoutFooter,
@@ -16,10 +15,10 @@ import {
   Spinner,
   MetadataList,
   MetadataListItem,
-  NavIcon,
   CodeBlock,
 } from '@astryxdesign/core';
 import { FileText, Hash, Download, Share2 } from 'lucide-react';
+import { ModalHeader } from './ModalHeader';
 import type { FileInfo } from '../types';
 import { formatBytes, formatDate } from '../utils/format';
 
@@ -89,6 +88,7 @@ export function FilePropertiesModal({
   return (
     <Dialog
       isOpen
+      aria-label={filename}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -98,16 +98,11 @@ export function FilePropertiesModal({
     >
       <Layout
         header={
-          <DialogHeader
-            startContent={
-              <NavIcon icon={<FileText className={stylex.props(styles.iconSm).className} />} />
-            }
+          <ModalHeader
+            icon={<FileText className={stylex.props(styles.iconSm).className} />}
             title={filename}
             subtitle={path}
-            hasDivider
-            onOpenChange={(open) => {
-              if (!open) onClose();
-            }}
+            onClose={onClose}
           />
         }
         content={

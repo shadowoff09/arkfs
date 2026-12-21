@@ -530,7 +530,7 @@ const GridFileCard = memo(function GridFileCard({
       >
       <ClickableCard
         padding={3}
-        variant={isSelected ? 'blue' : 'default'}
+        variant="default"
         onClick={() => onOpen(row)}
         label={`Open ${row.name}`}
         xstyle={[styles.gridCard, isSelected && styles.gridCardSelected]}
@@ -544,6 +544,7 @@ const GridFileCard = memo(function GridFileCard({
             <CheckboxInput
               label={`Select ${row.name}`}
               isLabelHidden
+              size="sm"
               value={isSelected}
               onChange={(checked) => onToggleSelect(row.itemPath, checked)}
             />
@@ -978,7 +979,7 @@ export const FileTable = memo(function FileTable({
   );
 
   return (
-    <VStack gap={0} xstyle={styles.root}>
+    <VStack gap={0} xstyle={styles.root} data-arkfs-explorer="">
       <Layout
         height="fill"
         padding={0}
@@ -1233,6 +1234,7 @@ export const FileTable = memo(function FileTable({
                             <CheckboxInput
                               label={`Select ${row.name}`}
                               isLabelHidden
+                              size="sm"
                               value={selectedKeys.has(row.itemPath)}
                               onChange={(checked) => handleToggleSelect(row.itemPath, checked)}
                             />

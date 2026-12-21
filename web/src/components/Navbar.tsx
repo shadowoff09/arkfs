@@ -37,7 +37,7 @@ const styles = stylex.create({
     height: 15,
   },
   logoIcon: {
-    color: colorVars['--color-accent'],
+    color: colorVars['--color-text-primary'],
   },
 });
 

@@ -47,7 +47,7 @@ pub struct AppSettings {
 }
 
 fn default_theme() -> String {
-    "dark".to_string()
+    "arkfs-dark".to_string()
 }
 
 fn default_layout() -> String {

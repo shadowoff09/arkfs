@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+### Added
+- **Typography & Live Font Selectors:** Bundled `@fontsource` fonts (`Montserrat`, `Inter`, `Plus Jakarta Sans`, `JetBrains Mono`, `Fira Code`, `Source Code Pro`) with **Montserrat** as the default UI font and live **UI Font** / **Code Editor Font** selectors in **Appearance** settings.
+- **Live Glass Opacity & Blur:** Wired the **Glass Opacity** slider in **Appearance** settings to live CSS variables (`--arkfs-glass-opacity`, `--arkfs-glass-blur`, `--arkfs-backdrop-blur`) across modals, dialog backdrops, and floating docks (`SelectionDock`).
+- **Theme Preview Cards & Responsive Settings:** Widened the Settings modal (`min(96vw, 1160px)`) with miniature **System**, **Light**, and **Dark** theme preview cards and responsive mobile tab navigation (`<768px`).
+- **Unified Modal Header:** Added [`ModalHeader`](web/src/components/ModalHeader.tsx) for consistent, lightweight headers across all application modals.
+
+### Changed
+- **Monochrome Signature Theme:** Switched the default theme (`arkfs-dark` / `arkfs-light`) to a monochrome palette, purging blue accents from info banners, selection states, and UI controls, and updated the backend default in `src/config.rs` to `arkfs-dark`.
+- **Dark-Mode Borders & Explorer Density:** Softened dark-mode input/control borders (`--color-border-control`) and compacted file / "Select All" checkboxes in the file explorer.
+- **About & System Cleanup:** Removed the redundant Architecture & Runtime card from **About & System** and updated repository/release links to `shadowoff09/arkfs`.
+- **Documentation & Showcase:** Refreshed all 7 screenshots in `docs/screenshots/` to reflect the updated UI.
+
+### Fixed
+- **Settings Modal Border & Glass Consistency:** Removed the inset ring from `--shadow-high` and applied an explicit `1px` border on `dialog[open]` with transparent sidebar/mobile-tab backgrounds so the rounded border wraps evenly around the entire modal.
+
 ## [0.3.0] - 2026-12-20
 
 First tagged release of ArkFS, consolidating the full feature set built on Rust (Axum/Tokio) and React 19 with `@astryxdesign/core`.
@@ -53,5 +70,6 @@ First tagged release of ArkFS, consolidating the full feature set built on Rust 
 - Direct disk streaming uploads/downloads and path traversal protection.
 - Multi-stage Alpine Dockerfile and GHCR CI/CD release workflow.
 
-[Unreleased]: https://github.com/shadowoff09/arkfs/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/shadowoff09/arkfs/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/shadowoff09/arkfs/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/shadowoff09/arkfs/releases/tag/v0.3.0

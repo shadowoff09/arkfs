@@ -2,7 +2,6 @@ import { useEffect, useCallback, useMemo } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Dialog,
-  DialogHeader,
   Layout,
   LayoutContent,
   LayoutFooter,
@@ -18,6 +17,7 @@ import {
   type LightboxMedia,
 } from '@astryxdesign/core';
 import { Download, ChevronLeft, ChevronRight, Music, FileText } from 'lucide-react';
+import { ModalHeader } from './ModalHeader';
 import type { FileItem } from '../types';
 
 interface MediaViewerModalProps {
@@ -174,6 +174,7 @@ export function MediaViewerModal({
   return (
     <Dialog
       isOpen
+      aria-label={filename}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -183,17 +184,13 @@ export function MediaViewerModal({
     >
       <Layout
         header={
-          <DialogHeader
-            startContent={
-              <NavIcon
-                icon={
-                  isAudio ? (
-                    <Music className={stylex.props(styles.iconSm).className} />
-                  ) : (
-                    <FileText className={stylex.props(styles.iconSm).className} />
-                  )
-                }
-              />
+          <ModalHeader
+            icon={
+              isAudio ? (
+                <Music className={stylex.props(styles.iconSm).className} />
+              ) : (
+                <FileText className={stylex.props(styles.iconSm).className} />
+              )
             }
             title={filename}
             subtitle={
@@ -201,10 +198,7 @@ export function MediaViewerModal({
                 ? `${currentIndex + 1} of ${mediaSiblings.length}`
                 : undefined
             }
-            hasDivider
-            onOpenChange={(open) => {
-              if (!open) onClose();
-            }}
+            onClose={onClose}
             endContent={
               <HStack gap={1} align="center">
                 {mediaSiblings.length > 1 && (

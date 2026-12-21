@@ -53,6 +53,7 @@ const styles = stylex.create({
     paddingBlock: spacingVars['--spacing-1-5'],
     backdropFilter: 'blur(12px)',
     maxWidth: 'calc(100vw - 1.5rem)',
+    width: 'max-content',
   },
   iconXs: {
     width: 14,
@@ -83,6 +84,7 @@ export const SelectionDock = memo(function SelectionDock({
       wrap="wrap"
       justify="center"
       xstyle={styles.dock}
+      data-arkfs-glass=""
       role="toolbar"
       aria-label="Selection actions"
     >

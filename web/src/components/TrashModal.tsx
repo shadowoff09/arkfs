@@ -2,7 +2,6 @@ import { useEffect, useState, useCallback } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Dialog,
-  DialogHeader,
   Layout,
   LayoutContent,
   LayoutFooter,
@@ -17,10 +16,10 @@ import {
   EmptyState,
   Center,
   Spinner,
-  NavIcon,
   Banner,
 } from '@astryxdesign/core';
 import { Trash2, RotateCcw, Folder, FileText } from 'lucide-react';
+import { ModalHeader } from './ModalHeader';
 import type { TrashItem } from '../types';
 import { formatBytes, formatDate } from '../utils/format';
 
@@ -127,6 +126,7 @@ export function TrashModal({ onClose, onRestored }: TrashModalProps) {
   return (
     <Dialog
       isOpen
+      aria-label="Trash Bin"
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -136,16 +136,11 @@ export function TrashModal({ onClose, onRestored }: TrashModalProps) {
     >
       <Layout
         header={
-          <DialogHeader
-            startContent={
-              <NavIcon icon={<Trash2 className={stylex.props(styles.iconSm).className} />} />
-            }
+          <ModalHeader
+            icon={<Trash2 className={stylex.props(styles.iconSm).className} />}
             title="Trash Bin"
             subtitle="Restore deleted files or permanently remove them"
-            hasDivider
-            onOpenChange={(open) => {
-              if (!open) onClose();
-            }}
+            onClose={onClose}
             endContent={
               items.length > 0 ? (
                 <Badge label={`${items.length} items`} variant="neutral" />

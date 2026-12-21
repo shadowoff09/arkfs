@@ -62,51 +62,13 @@ export interface UserPreferences {
   editorTabSize: 2 | 4;
   editorWordWrap: boolean;
   editorMinimap: boolean;
+  uiFont?: string;
+  editorFont?: string;
+  contrast?: number; // 50 - 150 (default 100)
+  glassOpacity?: number; // 0 - 100 (default 85)
 }
 
-export interface VSCodeThemeRule {
-  token?: string;
-  foreground?: string;
-  background?: string;
-  fontStyle?: string;
-}
-
-export interface VSCodeThemeData {
-  name: string;
-  type: 'dark' | 'light';
-  colors?: Record<string, string>;
-  tokenColors?: Array<{
-    name?: string;
-    scope?: string | string[];
-    settings: {
-      foreground?: string;
-      background?: string;
-      fontStyle?: string;
-    };
-  }>;
-}
-
-export interface CustomThemeDefinition {
-  id: string;
-  name: string;
-  type: 'dark' | 'light';
-  astryxThemeKey?: 'y2k';
-  appColors: {
-    bgApp: string;
-    bgSurface: string;
-    bgMuted: string;
-    borderColor: string;
-    textMain: string;
-    textMuted: string;
-    accent: string;
-  };
-  monacoTheme?: {
-    base: 'vs' | 'vs-dark' | 'hc-black';
-    inherit: boolean;
-    rules: VSCodeThemeRule[];
-    colors: Record<string, string>;
-  };
-}
+export * from './theme';
 
 export interface SearchResultItem {
   name: string;

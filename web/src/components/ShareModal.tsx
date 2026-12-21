@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Dialog,
-  DialogHeader,
   Layout,
   LayoutContent,
   Card,
@@ -21,9 +20,9 @@ import {
   EmptyState,
   Center,
   Spinner,
-  NavIcon,
 } from '@astryxdesign/core';
 import { Share2, Copy, Check, Lock, Trash2, ExternalLink, QrCode, Download } from 'lucide-react';
+import { ModalHeader } from './ModalHeader';
 import QRCode from 'qrcode';
 import type { ShareLink } from '../types';
 import { formatDate } from '../utils/format';
@@ -166,6 +165,7 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
   return (
     <Dialog
       isOpen
+      aria-label="Public Share Links"
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -175,16 +175,11 @@ export function ShareModal({ initialPath, onClose }: ShareModalProps) {
     >
       <Layout
         header={
-          <DialogHeader
-            startContent={
-              <NavIcon icon={<Share2 className={stylex.props(styles.iconSm).className} />} />
-            }
+          <ModalHeader
+            icon={<Share2 className={stylex.props(styles.iconSm).className} />}
             title="Public Share Links"
             subtitle="Create temporary direct download links for external users"
-            hasDivider
-            onOpenChange={(open) => {
-              if (!open) onClose();
-            }}
+            onClose={onClose}
           />
         }
         content={

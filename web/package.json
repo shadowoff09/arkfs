@@ -1,7 +1,7 @@
 {
   "name": "arkfs-web",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,12 @@
     "@astryxdesign/core": "^0.7.27",
     "@astryxdesign/theme-neutral": "^0.7.27",
     "@astryxdesign/theme-y2k": "^0.7.27",
+    "@fontsource/fira-code": "^5.3.1",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@fontsource/source-code-pro": "^5.3.2",
     "@monaco-editor/react": "^4.7.0",
     "@stylexjs/stylex": "^0.19.2",
     "@types/qrcode": "^1.5.6",

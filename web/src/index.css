@@ -1,1 +1,28 @@
 /* Global base rules are provided by @astryxdesign/core/reset.css and astryx.css */
+
+/* Live glass translucency & backdrop blur driven by UserPreferences.glassOpacity */
+dialog[open] {
+  background-color: color-mix(
+    in srgb,
+    var(--color-background-surface) var(--arkfs-glass-opacity, 85%),
+    transparent
+  ) !important;
+  backdrop-filter: blur(var(--arkfs-glass-blur, 14px));
+  -webkit-backdrop-filter: blur(var(--arkfs-glass-blur, 14px));
+  border: 1px solid var(--color-border-emphasized) !important;
+}
+
+dialog[open]::backdrop {
+  backdrop-filter: blur(var(--arkfs-backdrop-blur, 3px));
+  -webkit-backdrop-filter: blur(var(--arkfs-backdrop-blur, 3px));
+}
+
+[data-arkfs-glass] {
+  background-color: color-mix(
+    in srgb,
+    var(--color-background-surface) var(--arkfs-glass-opacity, 85%),
+    transparent
+  ) !important;
+  backdrop-filter: blur(var(--arkfs-glass-blur, 14px));
+  -webkit-backdrop-filter: blur(var(--arkfs-glass-blur, 14px));
+}

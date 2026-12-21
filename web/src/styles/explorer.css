@@ -1,0 +1,15 @@
+[data-arkfs-explorer] .astryx-checkbox-indicator[data-size='sm'] {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+}
+
+[data-arkfs-explorer] .astryx-checkbox-indicator-check[data-size='sm'] {
+  width: 9px;
+  height: 9px;
+}
+
+[data-arkfs-explorer] .astryx-checkbox-indicator-dash[data-size='sm'] {
+  width: 7px;
+  height: 1.5px;
+}
